@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:cashbook/data/database.dart';
 import 'package:cashbook/data/models.dart';
+import 'package:cashbook/logic/money.dart';
 import 'package:cashbook/logic/period.dart';
 import 'package:cashbook/logic/stats.dart';
 import 'package:cashbook/services/money_manager_import.dart';
@@ -273,6 +274,13 @@ void main() {
     await db.restoreCategory(food.id!);
     expect((await db.categories()).where((c) => c.deleted), isEmpty);
     await db.close();
+  });
+
+  test('money shows paisa only when there are any', () {
+    expect(formatMoney(7000000), 'Rs 70,000');
+    expect(formatMoney(247050), 'Rs 2,470.50');
+    expect(formatMoney(-500000, showSign: true), '-Rs 5,000');
+    expect(formatMoney(0), 'Rs 0');
   });
 
   test('categoryTotals rolls subcategories into parents', () {

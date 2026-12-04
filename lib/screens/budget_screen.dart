@@ -87,13 +87,29 @@ class _BudgetScreenState extends State<BudgetScreen> {
                     ),
                     if (totalBudget > 0)
                       _BudgetTile(title: 'Total', budget: totalBudget, spent: totalSpent, bold: true),
-                    for (final c in cats)
+                    for (final c in cats.where((c) => d.budgets.containsKey(c.id)))
                       _BudgetTile(
                         title: c.name,
-                        budget: d.budgets[c.id],
+                        budget: d.budgets[c.id]!,
                         spent: spent[c.id] ?? 0,
                         onTap: () => _edit(c, d.budgets[c.id]),
                       ),
+                    if (cats.any((c) => !d.budgets.containsKey(c.id))) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+                        child: Text('No budget yet', style: Theme.of(context).textTheme.titleSmall),
+                      ),
+                      for (final c in cats.where((c) => !d.budgets.containsKey(c.id)))
+                        ListTile(
+                          dense: true,
+                          title: Text(c.name),
+                          trailing: Text(
+                            (spent[c.id] ?? 0) == 0 ? 'Set budget' : 'spent ${s.money(spent[c.id]!)}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          onTap: () => _edit(c, null),
+                        ),
+                    ],
                   ],
                 );
               },
@@ -105,11 +121,13 @@ class _BudgetScreenState extends State<BudgetScreen> {
   }
 }
 
+/// One budget: the amount left in large type, a progress bar, and the
+/// spent / budget figures in small type underneath.
 class _BudgetTile extends StatelessWidget {
   const _BudgetTile({required this.title, required this.budget, required this.spent, this.onTap, this.bold = false});
 
   final String title;
-  final int? budget;
+  final int budget;
   final int spent;
   final VoidCallback? onTap;
   final bool bold;
@@ -117,27 +135,48 @@ class _BudgetTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final b = budget;
-    final ratio = b == null || b == 0 ? 0.0 : spent / b;
-    return ListTile(
+    final theme = Theme.of(context);
+    final ratio = budget == 0 ? 0.0 : spent / budget;
+    final left = budget - spent;
+    final color = ratio > 1 ? expenseColor : (ratio > 0.8 ? Colors.orange : investColor);
+    return InkWell(
       onTap: onTap,
-      title: Text(title, style: bold ? const TextStyle(fontWeight: FontWeight.w700) : null),
-      subtitle: b == null
-          ? Text('No budget · spent ${s.money(spent)}')
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
               children: [
-                const SizedBox(height: 6),
-                LinearProgressIndicator(
-                  value: ratio.clamp(0, 1),
-                  color: ratio > 1 ? expenseColor : (ratio > 0.8 ? Colors.orange : investColor),
-                  minHeight: 6,
-                  borderRadius: BorderRadius.circular(3),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: bold ? FontWeight.w700 : null),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
-                const SizedBox(height: 4),
-                Text('${s.money(spent)} of ${s.money(b)} · ${b - spent >= 0 ? '${s.money(b - spent)} left' : '${s.money(spent - b)} over'}'),
+                Text(
+                  left >= 0 ? s.money(left) : s.money(-left),
+                  style: theme.textTheme.titleMedium?.copyWith(color: color, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(width: 4),
+                Text(left >= 0 ? 'left' : 'over', style: theme.textTheme.bodySmall?.copyWith(color: color)),
               ],
             ),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: ratio.clamp(0, 1),
+              color: color,
+              minHeight: 6,
+              borderRadius: BorderRadius.circular(3),
+            ),
+            const SizedBox(height: 6),
+            Text('${s.money(spent)} of ${s.money(budget)} spent', style: theme.textTheme.bodySmall),
+          ],
+        ),
+      ),
     );
   }
 }

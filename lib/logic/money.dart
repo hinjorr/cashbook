@@ -1,11 +1,14 @@
 import 'package:intl/intl.dart';
 
 final _fmt = NumberFormat('#,##0.00', 'en_US');
+final _whole = NumberFormat('#,##0', 'en_US');
 
-/// Formats minor units (paisa) as "Rs 1,234.50".
+/// Formats minor units (paisa) as "Rs 1,234.50", or "Rs 1,234" when there
+/// are no paisa, which is easier to read.
 String formatMoney(int minor, {String symbol = 'Rs', bool showSign = false}) {
   final sign = minor < 0 ? '-' : (showSign && minor > 0 ? '+' : '');
-  final body = _fmt.format(minor.abs() / 100);
+  final abs = minor.abs();
+  final body = abs % 100 == 0 ? _whole.format(abs ~/ 100) : _fmt.format(abs / 100);
   return symbol.isEmpty ? '$sign$body' : '$sign$symbol $body';
 }
 
