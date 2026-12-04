@@ -149,12 +149,16 @@ class PeriodBar extends StatelessWidget {
   }
 }
 
-/// Income / Expenses / Total strip.
+/// Income / Expenses / Invested / Total strip.
 class TotalsStrip extends StatelessWidget {
-  const TotalsStrip({super.key, required this.income, required this.expense});
+  const TotalsStrip({super.key, required this.income, required this.expense, this.invested = 0});
 
   final int income;
   final int expense;
+
+  /// Net money moved into investments; it's no longer in hand, so it comes
+  /// off the total.
+  final int invested;
 
   @override
   Widget build(BuildContext context) {
@@ -176,7 +180,8 @@ class TotalsStrip extends StatelessWidget {
         children: [
           cell('Income', income, incomeColor),
           cell('Expenses', expense, expenseColor),
-          cell('Total', income - expense, null),
+          cell('Invested', invested, investColor),
+          cell('Total', income - expense - invested, null),
         ],
       ),
     );

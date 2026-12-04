@@ -358,6 +358,34 @@ void main() {
     await db.close();
   });
 
+  test('gold already owned adds to tola and cost, and is backed up', () async {
+    final db = await memoryDb();
+    final cash = await db.saveAccount(const Account(name: 'Main'));
+    final g = await db.saveAccount(const Account(name: 'Gold', group: 'Investments', holdsGold: true));
+    await db.saveTxn(Txn(type: TxnType.transfer, date: DateTime(2026, 12, 2), amount: 38000000,
+        accountId: cash, toAccountId: g, goldTola: 1));
+    await db.saveGoldHolding(GoldHolding(accountId: g, date: DateTime(2026, 12, 4), tola: 3, cost: 113600000, estimated: true, note: 'jewellery'));
+    expect((await db.goldTola())[g], closeTo(4, 1e-9));
+    expect((await db.goldHoldingCosts())[g], 113600000);
+    // No money moved: other balances are untouched.
+    expect((await db.balances())[cash], -38000000);
+
+    final dump = jsonDecode(jsonEncode(await db.exportData())) as Map<String, Object?>;
+    expect((dump['gold_holdings'] as List).single['note'], 'jewellery');
+    await db.deleteGoldHolding((await db.goldHoldings(g)).single.id!);
+    expect((await db.goldTola())[g], closeTo(1, 1e-9));
+    await db.close();
+  });
+
+  test('net invested: money into investments minus money taken out', () async {
+    final db = await memoryDb();
+    await applyMoneyManagerImport(db, parseMoneyManagerExport(fixture), replaceExisting: true);
+    final accounts = {for (final a in await db.accounts()) a.id!: a};
+    final oct = await db.txnsBetween(DateTime(2026, 10, 1), DateTime(2026, 11, 1));
+    expect(netInvested(oct, accounts), 9000000);
+    await db.close();
+  });
+
   test('categoryTotals rolls subcategories into parents', () {
     const food = Category(id: 1, name: 'Food', type: TxnType.expense);
     const lunch = Category(id: 2, name: 'Lunch', type: TxnType.expense, parentId: 1);

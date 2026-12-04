@@ -139,7 +139,6 @@ class _AccountDetailScreenState extends State<AccountDetailScreen> {
       ),
       body: Column(
         children: [
-          if (acc.isGold) _GoldCard(account: acc),
           PeriodBar(
             period: _period,
             kinds: const [PeriodKind.monthly, PeriodKind.yearly, PeriodKind.all],
@@ -161,6 +160,8 @@ class _AccountDetailScreenState extends State<AccountDetailScreen> {
                 }
                 return ListView(
                   children: [
+                    // Scrolls with the list, so a long card never overflows.
+                    if (acc.isGold) _GoldCard(account: acc),
                     Padding(
                       padding: const EdgeInsets.all(8),
                       child: Row(children: [
@@ -221,6 +222,86 @@ class _GoldCardState extends State<_GoldCard> {
     }
   }
 
+  /// Adds or edits gold already owned. Without a known price, its value at
+  /// today's rate is used as the cost.
+  Future<void> _editOwned(GoldHolding? existing) async {
+    final s = context.read<AppState>();
+    final tolaCtl = TextEditingController(text: existing == null ? '' : formatTola(existing.tola));
+    final noteCtl = TextEditingController(text: existing?.note ?? '');
+    final costCtl = TextEditingController(
+      text: existing == null || existing.estimated ? '' : moneyToInput(existing.cost),
+    );
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(existing == null ? 'Add gold I already own' : 'Gold I already own'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: tolaCtl,
+              autofocus: existing == null,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Gold', suffixText: 'tola', helperText: '1 tola = 11.66 g'),
+            ),
+            TextField(controller: noteCtl, decoration: const InputDecoration(labelText: 'Note (optional)', hintText: 'e.g. ring, wedding set')),
+            TextField(
+              controller: costCtl,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: 'What you paid (optional)',
+                prefixText: '${s.currency} ',
+                helperText: "Don't know? Leave it empty: today's value is used, so profit counts from today.",
+                helperMaxLines: 3,
+              ),
+            ),
+          ]),
+        ),
+        actions: [
+          if (existing != null) TextButton(onPressed: () => Navigator.pop(ctx, 'delete'), child: const Text('Delete')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'save'), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (!mounted || action == null) return;
+    void say(String m) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+    if (action == 'delete') {
+      await s.db.deleteGoldHolding(existing!.id!);
+      await s.changed();
+      return;
+    }
+    final tola = double.tryParse(tolaCtl.text.trim()) ?? 0;
+    if (tola <= 0) return say('Enter how much gold, in tola.');
+    var cost = parseMoney(costCtl.text);
+    var estimated = false;
+    if (cost == null) {
+      // Keep an earlier estimate if the amount of gold didn't change.
+      if (existing != null && existing.estimated && existing.tola == tola) {
+        cost = existing.cost;
+      } else {
+        if (s.goldRate == null) {
+          try {
+            await s.refreshGold(force: true);
+          } catch (_) {}
+        }
+        final rate = s.goldRate;
+        if (rate == null) return say("Couldn't get today's gold rate. Enter what you paid, or set your rate first.");
+        cost = (tola * rate.perTola / 100).round() * 100;
+      }
+      estimated = true;
+    }
+    await s.db.saveGoldHolding(GoldHolding(
+      id: existing?.id,
+      accountId: widget.account.id!,
+      date: existing?.date ?? DateTime.now(),
+      tola: tola,
+      cost: cost,
+      estimated: estimated,
+      note: noteCtl.text.trim(),
+    ));
+    await s.changed();
+  }
+
   Future<void> _setMyRate() async {
     final s = context.read<AppState>();
     final current = s.goldRate;
@@ -256,12 +337,14 @@ class _GoldCardState extends State<_GoldCard> {
     final s = context.watch<AppState>();
     final theme = Theme.of(context);
     final rate = s.goldRate;
-    return Reloading<(Map<int, int>, Map<int, double>)>(
-      load: () async => (await s.db.balances(), await s.db.goldTola()),
+    return Reloading<(Map<int, int>, Map<int, double>, List<GoldHolding>)>(
+      load: () async => (await s.db.balances(), await s.db.goldTola(), await s.db.goldHoldings(widget.account.id!)),
       builder: (context, data) {
-        final (bal, tola) = data;
+        final (bal, tola, owned) = data;
         final held = tola[widget.account.id] ?? 0;
-        final paid = bal[widget.account.id] ?? 0;
+        // Money moved in (net of sales) plus the cost of gold already owned.
+        final paid = (bal[widget.account.id] ?? 0) + owned.fold<int>(0, (a, h) => a + h.cost);
+        final anyEstimated = owned.any((h) => h.estimated);
         final value = rate == null ? null : s.worth(widget.account, bal, tola);
         final gain = value == null ? null : value - paid;
         final when = rate == null ? '' : DateFormat('d MMM, h:mm a').format(rate.at);
@@ -317,6 +400,32 @@ class _GoldCardState extends State<_GoldCard> {
                     label: const Text('World price'),
                   ),
                 ]),
+                if (anyEstimated)
+                  Text(
+                    'For gold you already owned without a known price, "You paid" uses its value on the day you added it.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                const Divider(height: 24),
+                Row(children: [
+                  Expanded(child: Text('Gold you already owned', style: theme.textTheme.titleSmall)),
+                  TextButton.icon(
+                    onPressed: () => _editOwned(null),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('Add'),
+                  ),
+                ]),
+                if (owned.isEmpty)
+                  Text('Add gold you had before you started tracking it, e.g. jewellery.', style: theme.textTheme.bodySmall),
+                for (final h in owned)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    leading: const Icon(Icons.diamond_outlined, color: goldColor),
+                    title: Text('${formatTola(h.tola)} tola${h.note.isEmpty ? '' : ' · ${h.note}'}'),
+                    subtitle: Text('Added ${DateFormat('d MMM yyyy').format(h.date)} · '
+                        '${h.estimated ? 'valued then at' : 'paid'} ${s.money(h.cost)}'),
+                    onTap: () => _editOwned(h),
+                  ),
               ],
             ),
           ),

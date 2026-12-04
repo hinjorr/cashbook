@@ -47,6 +47,19 @@ List<CategoryTotal> categoryTotals(
   return list;
 }
 
+/// Money moved into investment accounts minus money moved back out, for
+/// [txns] (transfers between two investment accounts don't count).
+int netInvested(Iterable<Txn> txns, Map<int, Account> accounts) {
+  bool isInv(int? id) => id != null && (accounts[id]?.isInvestment ?? false);
+  var net = 0;
+  for (final t in txns.where((t) => t.type == TxnType.transfer)) {
+    final fromInv = isInv(t.accountId), toInv = isInv(t.toAccountId);
+    if (toInv && !fromInv) net += t.amount;
+    if (fromInv && !toInv) net -= t.amount;
+  }
+  return net;
+}
+
 class InvestmentSummary {
   /// Money moved from regular accounts into investment accounts.
   final int invested;

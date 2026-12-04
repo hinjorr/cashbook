@@ -198,6 +198,51 @@ class Txn {
       );
 }
 
+/// Gold the user already owned before tracking it, added straight to a gold
+/// account without moving money from another account.
+class GoldHolding {
+  final int? id;
+  final int accountId;
+  final DateTime date;
+  final double tola;
+
+  /// What it cost (paisa). When the user didn't know, this is the gold's
+  /// value on [date], and [estimated] is set.
+  final int cost;
+  final bool estimated;
+  final String note;
+
+  const GoldHolding({
+    this.id,
+    required this.accountId,
+    required this.date,
+    required this.tola,
+    required this.cost,
+    this.estimated = false,
+    this.note = '',
+  });
+
+  Map<String, Object?> toMap() => {
+        'id': id,
+        'account_id': accountId,
+        'date': date.millisecondsSinceEpoch,
+        'tola': tola,
+        'cost': cost,
+        'estimated': estimated ? 1 : 0,
+        'note': note,
+      };
+
+  factory GoldHolding.fromMap(Map<String, Object?> m) => GoldHolding(
+        id: m['id'] as int?,
+        accountId: m['account_id'] as int,
+        date: DateTime.fromMillisecondsSinceEpoch(m['date'] as int),
+        tola: (m['tola'] as num).toDouble(),
+        cost: m['cost'] as int,
+        estimated: (m['estimated'] as int? ?? 0) == 1,
+        note: (m['note'] as String?) ?? '',
+      );
+}
+
 class Budget {
   final int categoryId;
   final int amount;

@@ -47,7 +47,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 7,
+        version: 8,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onUpgrade: (db, from, _) async {
           // v2: the Investments group replaces the per-account switch.
@@ -67,6 +67,8 @@ class AppDatabase {
             await db.execute('ALTER TABLE accounts ADD COLUMN gold INTEGER NOT NULL DEFAULT 0');
             await _moveGoldGroup(db);
           }
+          // v8: gold already owned, added without a transfer.
+          if (from < 8) await _createGoldHoldings(db);
         },
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -119,7 +121,19 @@ class AppDatabase {
         amount INTEGER NOT NULL
       )''');
     await _createMonthCloses(db);
+    await _createGoldHoldings(db);
   }
+
+  static Future<void> _createGoldHoldings(DatabaseExecutor db) => db.execute('''
+      CREATE TABLE IF NOT EXISTS gold_holdings(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+        date INTEGER NOT NULL,
+        tola REAL NOT NULL,
+        cost INTEGER NOT NULL,
+        estimated INTEGER NOT NULL DEFAULT 0,
+        note TEXT NOT NULL DEFAULT ''
+      )''');
 
   /// Accounts in the old separate "Gold" group become gold accounts in the
   /// Investments group.
@@ -196,8 +210,21 @@ class AppDatabase {
   Future<void> restoreAccount(int id) =>
       db.update('accounts', {'deleted': 0}, where: 'id = ?', whereArgs: [id]);
 
-  /// Tola of gold held in each gold account: bought (transfers in) minus
-  /// sold (transfers out). Keyed by account id.
+  Future<List<GoldHolding>> goldHoldings(int accountId) async {
+    final rows = await db.query('gold_holdings', where: 'account_id = ?', whereArgs: [accountId], orderBy: 'date DESC, id DESC');
+    return rows.map(GoldHolding.fromMap).toList();
+  }
+
+  Future<int> saveGoldHolding(GoldHolding h) async {
+    if (h.id == null) return db.insert('gold_holdings', h.toMap()..remove('id'));
+    await db.update('gold_holdings', h.toMap(), where: 'id = ?', whereArgs: [h.id]);
+    return h.id!;
+  }
+
+  Future<void> deleteGoldHolding(int id) => db.delete('gold_holdings', where: 'id = ?', whereArgs: [id]);
+
+  /// Tola of gold held in each gold account: gold already owned, plus
+  /// bought (transfers in), minus sold (transfers out). Keyed by account id.
   Future<Map<int, double>> goldTola() async {
     final rows = await db.rawQuery('''
       SELECT a.id AS acc,
@@ -208,7 +235,18 @@ class AppDatabase {
        WHERE a.gold = 1
        GROUP BY a.id
     ''');
-    return {for (final r in rows) r['acc'] as int: (r['tola'] as num).toDouble()};
+    final result = {for (final r in rows) r['acc'] as int: (r['tola'] as num).toDouble()};
+    for (final r in await db.rawQuery('SELECT account_id AS acc, SUM(tola) AS tola FROM gold_holdings GROUP BY account_id')) {
+      final acc = r['acc'] as int;
+      result[acc] = (result[acc] ?? 0) + (r['tola'] as num).toDouble();
+    }
+    return result;
+  }
+
+  /// Total cost of gold already owned, per gold account (paisa).
+  Future<Map<int, int>> goldHoldingCosts() async {
+    final rows = await db.rawQuery('SELECT account_id AS acc, SUM(cost) AS cost FROM gold_holdings GROUP BY account_id');
+    return {for (final r in rows) r['acc'] as int: (r['cost'] as num).toInt()};
   }
 
   /// Current balance for every account, keyed by account id.
@@ -369,7 +407,7 @@ class AppDatabase {
 
   /// Tables cleared by [wipe] (e.g. a "replace all" import). Month closing
   /// dates are kept there, but are part of backups.
-  static const _tables = ['accounts', 'categories', 'txns', 'budgets'];
+  static const _tables = ['accounts', 'categories', 'txns', 'budgets', 'gold_holdings'];
   static const _backupTables = [..._tables, 'month_closes'];
 
   /// Dumps every table into a JSON-serialisable map.
@@ -404,6 +442,7 @@ class AppDatabase {
         'categories': cats,
         'txns': (data['txns'] as List? ?? const []),
         'budgets': (data['budgets'] as List? ?? const []),
+        'gold_holdings': (data['gold_holdings'] as List? ?? const []),
         'month_closes': (data['month_closes'] as List? ?? const []),
       };
       for (final t in _backupTables) {

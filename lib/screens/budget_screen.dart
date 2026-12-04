@@ -72,10 +72,6 @@ class _BudgetScreenState extends State<BudgetScreen> {
                 };
                 final cats = s.topCategories(TxnType.expense)
                   ..sort((a, b) => (d.budgets.containsKey(b.id) ? 1 : 0) - (d.budgets.containsKey(a.id) ? 1 : 0));
-                // Budgets of deleted categories don't count.
-                final active = {for (final e in d.budgets.entries) if (!s.isDeletedCategory(e.key)) e.key: e.value};
-                final totalBudget = active.values.fold<int>(0, (a, b) => a + b);
-                final totalSpent = active.keys.fold<int>(0, (a, id) => a + (spent[id] ?? 0));
                 return ListView(
                   children: [
                     Padding(
@@ -85,8 +81,6 @@ class _BudgetScreenState extends State<BudgetScreen> {
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
-                    if (totalBudget > 0)
-                      _BudgetTile(title: 'Total', budget: totalBudget, spent: totalSpent, bold: true),
                     for (final c in cats.where((c) => d.budgets.containsKey(c.id)))
                       _BudgetTile(
                         title: c.name,
@@ -124,13 +118,12 @@ class _BudgetScreenState extends State<BudgetScreen> {
 /// One budget: the amount left in large type, a progress bar, and the
 /// spent / budget figures in small type underneath.
 class _BudgetTile extends StatelessWidget {
-  const _BudgetTile({required this.title, required this.budget, required this.spent, this.onTap, this.bold = false});
+  const _BudgetTile({required this.title, required this.budget, required this.spent, this.onTap});
 
   final String title;
   final int budget;
   final int spent;
   final VoidCallback? onTap;
-  final bool bold;
 
   @override
   Widget build(BuildContext context) {
@@ -153,7 +146,7 @@ class _BudgetTile extends StatelessWidget {
                 Expanded(
                   child: Text(
                     title,
-                    style: theme.textTheme.titleMedium?.copyWith(fontWeight: bold ? FontWeight.w700 : null),
+                    style: theme.textTheme.titleMedium,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),

@@ -103,7 +103,11 @@ class _TransactionsScreenState extends State<TransactionsScreen> with SingleTick
                 final totals = totalsOf(txns);
                 return Column(
                   children: [
-                    TotalsStrip(income: totals.income, expense: totals.expense),
+                    TotalsStrip(
+                      income: totals.income,
+                      expense: totals.expense,
+                      invested: netInvested(txns, s.accountById),
+                    ),
                     const Divider(height: 1),
                     Expanded(
                       child: switch (_tabs.index) {
@@ -317,7 +321,10 @@ class _MonthlyList extends StatelessWidget {
             final tot = totalsOf(inMonth);
             return ListTile(
               title: Text(DateFormat('MMMM').format(DateFormat('MMM yyyy').parse(m.label))),
-              subtitle: Text([if (m.range != null) m.range!, 'Total ${s.money(tot.net)}'].join('\n')),
+              subtitle: Text([
+                if (m.range != null) m.range!,
+                'Total ${s.money(tot.net - netInvested(inMonth, s.accountById))}',
+              ].join('\n')),
               isThreeLine: m.range != null,
               trailing: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
