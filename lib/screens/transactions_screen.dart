@@ -45,6 +45,7 @@ class _TransactionsScreenState extends State<TransactionsScreen> with SingleTick
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final period = _period;
+    final months = _tabs.index == 2 ? monthsOfYear(period.start.year) : null;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Transactions'),
@@ -90,8 +91,14 @@ class _TransactionsScreenState extends State<TransactionsScreen> with SingleTick
             ),
           Expanded(
             child: Reloading<List<Txn>>(
-              deps: [period],
-              load: () => s.db.txnsBetween(period.start, period.end),
+              deps: [period, months?.firstOrNull, months?.lastOrNull],
+              // Monthly: everything in the year's salary months, which can
+              // start in the previous December or end in January.
+              load: () => months == null
+                  ? s.db.txnsBetween(period.start, period.end)
+                  : months.isEmpty
+                      ? Future.value(<Txn>[])
+                      : s.db.txnsBetween(months.last.start, months.first.end),
               builder: (context, txns) {
                 final totals = totalsOf(txns);
                 return Column(
@@ -102,7 +109,14 @@ class _TransactionsScreenState extends State<TransactionsScreen> with SingleTick
                       child: switch (_tabs.index) {
                         0 => _DailyList(txns: txns),
                         1 => _CalendarView(month: period.start, txns: txns, onAdd: _add),
-                        _ => _MonthlyList(year: period.start.year, txns: txns),
+                        _ => _MonthlyList(
+                            months: months!,
+                            txns: txns,
+                            onOpen: (m) => setState(() {
+                              _anchor = m.start;
+                              _tabs.index = 0;
+                            }),
+                          ),
                       },
                     ),
                   ],
@@ -280,25 +294,31 @@ class _CalendarView extends StatelessWidget {
   }
 }
 
+/// One row per salary month (following closing dates), newest first.
 class _MonthlyList extends StatelessWidget {
-  const _MonthlyList({required this.year, required this.txns});
+  const _MonthlyList({required this.months, required this.txns, required this.onOpen});
 
-  final int year;
+  final List<Period> months;
   final List<Txn> txns;
+  final ValueChanged<Period> onOpen;
 
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
+    if (months.isEmpty) return const EmptyHint('No months in this year yet.');
     return ListView(
       padding: const EdgeInsets.only(bottom: 88),
       children: [
-        for (var m = 12; m >= 1; m--)
+        for (final m in months)
           Builder(builder: (context) {
-            final tot = totalsOf(txns.where((t) => t.date.month == m));
-            if (tot.income == 0 && tot.expense == 0) return const SizedBox.shrink();
+            final inMonth = txns.where((t) => m.contains(t.date)).toList();
+            // Skip months with no entries, except the current one.
+            if (inMonth.isEmpty && !m.isOpen) return const SizedBox.shrink();
+            final tot = totalsOf(inMonth);
             return ListTile(
-              title: Text(DateFormat('MMMM').format(DateTime(year, m))),
-              subtitle: Text('Total ${s.money(tot.net)}'),
+              title: Text(DateFormat('MMMM').format(DateFormat('MMM yyyy').parse(m.label))),
+              subtitle: Text([if (m.range != null) m.range!, 'Total ${s.money(tot.net)}'].join('\n')),
+              isThreeLine: m.range != null,
               trailing: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -307,6 +327,7 @@ class _MonthlyList extends StatelessWidget {
                   Text(s.money(tot.expense), style: const TextStyle(color: expenseColor)),
                 ],
               ),
+              onTap: () => onOpen(m),
             );
           }),
       ],

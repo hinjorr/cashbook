@@ -182,3 +182,21 @@ class Period {
   @override
   int get hashCode => Object.hash(kind, start, end, startDay);
 }
+
+/// The months (as used everywhere else: closing dates, start day) that are
+/// named after [year], newest first. The open month is included only once
+/// it has started.
+List<Period> monthsOfYear(int year) {
+  final out = <Period>[];
+  final today = _day(DateTime.now());
+  final yearEnd = DateTime(year, 12, 31);
+  var p = Period.of(PeriodKind.monthly, yearEnd.isAfter(today) ? today : yearEnd);
+  final stopBefore = DateTime(year - 1, 11, 1);
+  for (var i = 0; i < 60 && p.end.isAfter(stopBefore); i++) {
+    if (p.label.endsWith(' $year')) out.add(p);
+    final prev = p.step(-1);
+    if (prev == p) break;
+    p = prev;
+  }
+  return out;
+}

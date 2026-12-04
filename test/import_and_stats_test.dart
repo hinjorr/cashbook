@@ -256,6 +256,20 @@ void main() {
     await db.close();
   });
 
+  test('a year\'s months follow closing dates', () {
+    monthCloses = [DateTime(2026, 10, 5), DateTime(2026, 11, 4), DateTime(2026, 12, 4)];
+    addTearDown(() => monthCloses = const []);
+    final months = monthsOfYear(2026);
+    expect(months.map((m) => m.label).toSet(), hasLength(12));
+    expect(months.first.start, DateTime(2026, 12, 4)); // December, still open
+    expect(months[1].start, DateTime(2026, 11, 4));
+    expect(months[1].end, DateTime(2026, 12, 4)); // 1-3 Dec belong to November
+    expect(months[2].start, DateTime(2026, 10, 5));
+    expect(months[3].start, DateTime(2026, 9, 1)); // 1-4 Oct joined September
+    expect(months.last.start, DateTime(2026, 1, 1));
+    expect(monthsOfYear(2025).first.start, DateTime(2025, 12, 1));
+  });
+
   test('categoryTotals rolls subcategories into parents', () {
     const food = Category(id: 1, name: 'Food', type: TxnType.expense);
     const lunch = Category(id: 2, name: 'Lunch', type: TxnType.expense, parentId: 1);
