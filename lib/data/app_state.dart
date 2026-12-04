@@ -130,7 +130,8 @@ class AppState extends ChangeNotifier {
   /// balance.
   int worth(Account a, Map<int, int> balances, Map<int, double> goldTola) {
     final rate = goldRate;
-    if (a.isGold && rate != null) return ((goldTola[a.id] ?? 0) * rate.perTola).round();
+    // Whole rupees: the value is an estimate anyway.
+    if (a.isGold && rate != null) return ((goldTola[a.id] ?? 0) * rate.perTola / 100).round() * 100;
     return balances[a.id] ?? 0;
   }
 

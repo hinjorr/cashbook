@@ -262,7 +262,7 @@ class _GoldCardState extends State<_GoldCard> {
         final (bal, tola) = data;
         final held = tola[widget.account.id] ?? 0;
         final paid = bal[widget.account.id] ?? 0;
-        final value = rate == null ? null : (held * rate.perTola).round();
+        final value = rate == null ? null : s.worth(widget.account, bal, tola);
         final gain = value == null ? null : value - paid;
         final when = rate == null ? '' : DateFormat('d MMM, h:mm a').format(rate.at);
 
@@ -342,6 +342,7 @@ class _EditAccountScreenState extends State<EditAccountScreen> {
   );
   late String _group = widget.account?.group ?? 'Bank Accounts';
   late bool _hidden = widget.account?.hidden ?? false;
+  late bool _gold = widget.account?.holdsGold ?? false;
 
   @override
   void dispose() {
@@ -363,6 +364,7 @@ class _EditAccountScreenState extends State<EditAccountScreen> {
       group: _group,
       initialBalance: parseMoney(_initial.text) ?? 0,
       hidden: _hidden,
+      holdsGold: _group == investmentGroup && _gold,
     ));
     await s.changed();
     if (mounted) Navigator.pop(context);
@@ -416,13 +418,33 @@ class _EditAccountScreenState extends State<EditAccountScreen> {
             initialValue: _group,
             decoration: const InputDecoration(
               labelText: 'Group',
-              helperText: 'Transfers into Investments or Gold accounts count as invested in Stats. '
-                  'Gold accounts are counted in tola and valued at today\'s gold rate.',
+              helperText: 'Transfers into Investments accounts count as invested in Stats.',
               helperMaxLines: 2,
             ),
             items: [for (final g in groups) DropdownMenuItem(value: g, child: Text(g))],
             onChanged: (v) => setState(() => _group = v!),
           ),
+          if (_group == investmentGroup) ...[
+            const SizedBox(height: 16),
+            Text('This investment holds', style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 6),
+            SegmentedButton<bool>(
+              segments: const [
+                ButtonSegment(value: false, label: Text('Money'), icon: Icon(Icons.trending_up)),
+                ButtonSegment(value: true, label: Text('Gold (tola)'), icon: Icon(Icons.diamond_outlined)),
+              ],
+              selected: {_gold},
+              onSelectionChanged: (v) => setState(() => _gold = v.first),
+            ),
+            if (_gold)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  'Counted in tola and valued at today\'s gold rate. Enter the tola on each transfer in or out.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+          ],
           const SizedBox(height: 12),
           TextField(
             controller: _initial,

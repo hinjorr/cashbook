@@ -47,7 +47,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 6,
+        version: 7,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onUpgrade: (db, from, _) async {
           // v2: the Investments group replaces the per-account switch.
@@ -62,6 +62,11 @@ class AppDatabase {
           if (from < 5) await db.execute('ALTER TABLE categories ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
           // v6: gold quantity on transfers into/out of gold accounts.
           if (from < 6) await db.execute('ALTER TABLE txns ADD COLUMN gold_tola REAL');
+          // v7: gold accounts live in the Investments group, with a flag.
+          if (from < 7) {
+            await db.execute('ALTER TABLE accounts ADD COLUMN gold INTEGER NOT NULL DEFAULT 0');
+            await _moveGoldGroup(db);
+          }
         },
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -82,7 +87,8 @@ class AppDatabase {
         initial INTEGER NOT NULL DEFAULT 0,
         hidden INTEGER NOT NULL DEFAULT 0,
         sort INTEGER NOT NULL DEFAULT 0,
-        deleted INTEGER NOT NULL DEFAULT 0
+        deleted INTEGER NOT NULL DEFAULT 0,
+        gold INTEGER NOT NULL DEFAULT 0
       )''');
     await db.execute('''
       CREATE TABLE categories(
@@ -114,6 +120,11 @@ class AppDatabase {
       )''');
     await _createMonthCloses(db);
   }
+
+  /// Accounts in the old separate "Gold" group become gold accounts in the
+  /// Investments group.
+  static Future<void> _moveGoldGroup(DatabaseExecutor db) =>
+      db.execute("UPDATE accounts SET grp = 'Investments', gold = 1 WHERE grp = 'Gold'");
 
   /// Each row is a day on which a month was closed; a new month starts that
   /// day. Stored as milliseconds since epoch of local midnight.
@@ -194,7 +205,7 @@ class AppDatabase {
                                WHEN t.account_id = a.id THEN -t.gold_tola END), 0) AS tola
         FROM accounts a LEFT JOIN txns t
           ON t.type = 2 AND t.gold_tola IS NOT NULL AND (t.to_account_id = a.id OR t.account_id = a.id)
-       WHERE a.grp = 'Gold'
+       WHERE a.gold = 1
        GROUP BY a.id
     ''');
     return {for (final r in rows) r['acc'] as int: (r['tola'] as num).toDouble()};
@@ -402,6 +413,8 @@ class AppDatabase {
       }
       // Backups from before v2 marked investments with a switch.
       await tx.execute("UPDATE accounts SET grp = 'Investments' WHERE is_investment = 1");
+      // Backups from v6 kept gold accounts in their own group.
+      await _moveGoldGroup(tx);
     });
   }
 

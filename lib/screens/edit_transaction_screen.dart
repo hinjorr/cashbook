@@ -313,7 +313,7 @@ class _EditTransactionScreenState extends State<EditTransactionScreen> {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                'Tip: transfers into accounts in the Investments or Gold group count as invested in Stats.',
+                'Tip: transfers into accounts in the Investments group count as invested in Stats.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),

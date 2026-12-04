@@ -10,7 +10,6 @@ const accountGroups = [
   'Card',
   'Savings',
   'Investments',
-  'Gold',
   'Loan',
   'Insurance',
   'Others',
@@ -18,10 +17,6 @@ const accountGroups = [
 
 /// Accounts in this group count as investments in Stats.
 const investmentGroup = 'Investments';
-
-/// Accounts in this group hold gold, counted in tola and valued at the
-/// current gold rate. They count as investments too.
-const goldGroup = 'Gold';
 
 class Account {
   final int? id;
@@ -35,6 +30,9 @@ class Account {
   /// account list, totals and pickers.
   final bool deleted;
 
+  /// Set for investment accounts that hold gold; see [isGold].
+  final bool holdsGold;
+
   const Account({
     this.id,
     required this.name,
@@ -43,12 +41,15 @@ class Account {
     this.hidden = false,
     this.sort = 0,
     this.deleted = false,
+    this.holdsGold = false,
   });
 
   /// Transfers into an account in the Investments group count as invested.
-  bool get isInvestment => group == investmentGroup || group == goldGroup;
+  bool get isInvestment => group == investmentGroup;
 
-  bool get isGold => group == goldGroup;
+  /// An investment account that holds gold: counted in tola and valued at
+  /// the current gold rate.
+  bool get isGold => holdsGold && isInvestment;
 
   Account copyWith({
     String? name,
@@ -57,6 +58,7 @@ class Account {
     bool? hidden,
     int? sort,
     bool? deleted,
+    bool? holdsGold,
   }) =>
       Account(
         id: id,
@@ -66,6 +68,7 @@ class Account {
         hidden: hidden ?? this.hidden,
         sort: sort ?? this.sort,
         deleted: deleted ?? this.deleted,
+        holdsGold: holdsGold ?? this.holdsGold,
       );
 
   Map<String, Object?> toMap() => {
@@ -78,6 +81,7 @@ class Account {
         'hidden': hidden ? 1 : 0,
         'sort': sort,
         'deleted': deleted ? 1 : 0,
+        'gold': holdsGold ? 1 : 0,
       };
 
   factory Account.fromMap(Map<String, Object?> m) => Account(
@@ -88,6 +92,7 @@ class Account {
         hidden: (m['hidden'] as int? ?? 0) == 1,
         sort: m['sort'] as int? ?? 0,
         deleted: (m['deleted'] as int? ?? 0) == 1,
+        holdsGold: (m['gold'] as int? ?? 0) == 1,
       );
 }
 

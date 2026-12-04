@@ -6,10 +6,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 const gramsPerTola = 11.6638038;
 const gramsPerTroyOunce = 31.1034768;
 
-/// Rupees (in paisa) per tola of 24k gold, from a USD-per-troy-ounce price
-/// and a PKR-per-USD exchange rate.
+/// Rupees per tola of 24k gold (in paisa, rounded to whole rupees), from a
+/// USD-per-troy-ounce price and a PKR-per-USD exchange rate.
 int tolaPriceFromWorld(double usdPerOunce, double pkrPerUsd) =>
-    (usdPerOunce * pkrPerUsd / gramsPerTroyOunce * gramsPerTola * 100).round();
+    (usdPerOunce * pkrPerUsd / gramsPerTroyOunce * gramsPerTola).round() * 100;
 
 /// The gold rate in use, per tola, and where it came from.
 class GoldRate {

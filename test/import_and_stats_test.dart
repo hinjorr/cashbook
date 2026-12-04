@@ -293,7 +293,7 @@ void main() {
   group('gold', () {
     test('world price converts to rupees per tola', () {
       // Prices seen on 4 Dec 2026: USD 3655.57 per troy ounce, PKR 276.32 per USD.
-      expect(tolaPriceFromWorld(3655.570068, 276.32362), closeTo(37879513, 1));
+      expect(tolaPriceFromWorld(3655.570068, 276.32362), 37879500);
     });
 
     test('fetches and stores the world price; my rate overrides it', () async {
@@ -308,7 +308,7 @@ void main() {
       final gold = GoldPrices(prefs, client: client);
       expect(gold.rate, isNull);
       await gold.refresh();
-      expect(gold.rate!.perTola, closeTo(37879513, 1));
+      expect(gold.rate!.perTola, 37879500);
       expect(gold.rate!.mine, isFalse);
       expect(gold.isStale, isFalse);
 
@@ -330,7 +330,7 @@ void main() {
     test('tola held = bought minus sold, valued at the rate', () async {
       final db = await memoryDb();
       final cash = await db.saveAccount(const Account(name: 'Main'));
-      final goldId = await db.saveAccount(const Account(name: 'My gold', group: 'Gold'));
+      final goldId = await db.saveAccount(const Account(name: 'My gold', group: 'Investments', holdsGold: true));
       await db.saveTxn(Txn(type: TxnType.transfer, date: DateTime(2026, 12, 1), amount: 90000000,
           accountId: cash, toAccountId: goldId, goldTola: 2.5));
       await db.saveTxn(Txn(type: TxnType.transfer, date: DateTime(2026, 12, 2), amount: 20000000,
@@ -345,6 +345,17 @@ void main() {
       expect(state.worth(acc, await db.balances(), tola), 80000000); // 2 tola x Rs 400,000
       await db.close();
     });
+  });
+
+  test('accounts in the old Gold group move into Investments when a v6 backup is restored', () async {
+    final db = await memoryDb();
+    final dump = jsonDecode(jsonEncode(await db.exportData())) as Map<String, Object?>;
+    (dump['accounts'] as List).add({'id': 99, 'name': 'Gold', 'grp': 'Gold', 'initial': 0, 'hidden': 0, 'sort': 9, 'deleted': 0});
+    await db.importData(dump);
+    final gold = (await db.accounts()).firstWhere((a) => a.id == 99);
+    expect(gold.group, 'Investments');
+    expect(gold.isGold, isTrue);
+    await db.close();
   });
 
   test('categoryTotals rolls subcategories into parents', () {
