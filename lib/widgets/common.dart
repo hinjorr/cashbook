@@ -209,7 +209,21 @@ class TxnTile extends StatelessWidget {
 
     return ListTile(
       dense: true,
-      title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+      title: Text.rich(
+        TextSpan(children: [
+          if (!isTransfer && s.isDeletedCategory(t.categoryId))
+            const WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Padding(
+                padding: EdgeInsets.only(right: 2),
+                child: Icon(Icons.delete_outline, size: 16, semanticLabel: 'deleted category'),
+              ),
+            ),
+          TextSpan(text: title),
+        ]),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
       subtitle: Text.rich(
         TextSpan(children: [if (extra.isNotEmpty) TextSpan(text: '$extra\n'), ...accounts]),
         maxLines: 2,

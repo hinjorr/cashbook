@@ -93,12 +93,17 @@ class Category {
   final int? parentId;
   final int sort;
 
+  /// Deleted categories stay on their transactions but drop out of pickers,
+  /// the category list and budgets.
+  final bool deleted;
+
   const Category({
     this.id,
     required this.name,
     required this.type,
     this.parentId,
     this.sort = 0,
+    this.deleted = false,
   });
 
   Map<String, Object?> toMap() => {
@@ -107,6 +112,7 @@ class Category {
         'type': type.index,
         'parent_id': parentId,
         'sort': sort,
+        'deleted': deleted ? 1 : 0,
       };
 
   factory Category.fromMap(Map<String, Object?> m) => Category(
@@ -115,6 +121,7 @@ class Category {
         type: TxnType.values[m['type'] as int],
         parentId: m['parent_id'] as int?,
         sort: m['sort'] as int? ?? 0,
+        deleted: (m['deleted'] as int? ?? 0) == 1,
       );
 }
 

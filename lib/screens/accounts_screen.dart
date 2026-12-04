@@ -24,7 +24,6 @@ class AccountsScreen extends StatelessWidget {
         load: s.db.balances,
         builder: (context, bal) {
           final active = s.activeAccounts;
-          final deleted = s.accounts.where((a) => a.deleted).toList();
           var assets = 0, liabilities = 0;
           for (final a in active) {
             final b = bal[a.id] ?? 0;
@@ -83,27 +82,6 @@ class AccountsScreen extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountDetailScreen(account: a))),
                     ),
                 ],
-              if (deleted.isNotEmpty)
-                ExpansionTile(
-                  leading: const Icon(Icons.delete_outline),
-                  title: Text('Deleted accounts (${deleted.length})'),
-                  subtitle: const Text('Not in totals; their past transactions are kept'),
-                  children: [
-                    for (final a in deleted)
-                      ListTile(
-                        leading: const Icon(Icons.delete_outline),
-                        title: Text(a.name),
-                        trailing: TextButton(
-                          onPressed: () async {
-                            await s.db.restoreAccount(a.id!);
-                            await s.changed();
-                          },
-                          child: const Text('Restore'),
-                        ),
-                        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountDetailScreen(account: a))),
-                      ),
-                  ],
-                ),
             ],
           );
         },
@@ -252,7 +230,7 @@ class _EditAccountScreenState extends State<EditAccountScreen> {
           '${counts.removed == 0 ? 'Nothing' : n(counts.removed)} from this month (${month.label}) will be deleted.\n\n'
           '${counts.kept == 0 ? 'There are no earlier transactions.' : '${n(counts.kept)} from earlier months will be kept'
               ' and show the account with a bin icon.'}\n\n'
-          'The account leaves your account list and totals. You can restore it from Accounts › Deleted accounts.',
+          'The account leaves your account list and totals. You can restore it from More › Deleted items.',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),

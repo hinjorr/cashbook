@@ -277,7 +277,8 @@ Future<ImportReport> applyMoneyManagerImport(
   // same name (a deleted one still matches, so its old rows aren't duplicated).
   final all = await db.accounts()..sort((a, b) => (b.deleted ? 1 : 0) - (a.deleted ? 1 : 0));
   final accounts = {for (final a in all) a.name.toLowerCase(): a.id!};
-  final cats = await db.categories();
+  // Deleted categories first, so an active one with the same name wins.
+  final cats = await db.categories()..sort((a, b) => (b.deleted ? 1 : 0) - (a.deleted ? 1 : 0));
   final catIds = <String, int>{
     for (final c in cats)
       '${c.type.index}|${c.parentId ?? ''}|${c.name.toLowerCase()}': c.id!,

@@ -47,7 +47,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 4,
+        version: 5,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onUpgrade: (db, from, _) async {
           // v2: the Investments group replaces the per-account switch.
@@ -58,6 +58,8 @@ class AppDatabase {
           if (from < 3) await _createMonthCloses(db);
           // v4: deleting an account keeps its past transactions.
           if (from < 4) await db.execute('ALTER TABLE accounts ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
+          // v5: deleting a category keeps it on its transactions.
+          if (from < 5) await db.execute('ALTER TABLE categories ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
         },
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -86,7 +88,8 @@ class AppDatabase {
         name TEXT NOT NULL,
         type INTEGER NOT NULL,
         parent_id INTEGER REFERENCES categories(id) ON DELETE CASCADE,
-        sort INTEGER NOT NULL DEFAULT 0
+        sort INTEGER NOT NULL DEFAULT 0,
+        deleted INTEGER NOT NULL DEFAULT 0
       )''');
     await db.execute('''
       CREATE TABLE txns(
@@ -215,8 +218,22 @@ class AppDatabase {
     return c.id!;
   }
 
-  Future<void> deleteCategory(int id) =>
-      db.delete('categories', where: 'id = ?', whereArgs: [id]);
+  /// Hides a category (and its subcategories) from pickers and lists while
+  /// keeping it on existing transactions.
+  Future<void> deleteCategory(int id) => db.update(
+        'categories',
+        {'deleted': 1},
+        where: 'id = ? OR parent_id = ?',
+        whereArgs: [id, id],
+      );
+
+  /// Brings back a deleted category, with its subcategories.
+  Future<void> restoreCategory(int id) => db.update(
+        'categories',
+        {'deleted': 0},
+        where: 'id = ? OR parent_id = ?',
+        whereArgs: [id, id],
+      );
 
   // ---- Transactions ----
 

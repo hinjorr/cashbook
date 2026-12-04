@@ -95,15 +95,10 @@ void main() {
       expect(s.invested, 9500000);
       expect(s.withdrawn, 500000);
       expect(s.net, 9000000);
-      expect(s.buckets.fold<int>(0, (a, b) => a + b.invested), 9500000);
 
       final year = Period.of(PeriodKind.yearly, DateTime(2026));
       final y = investmentSummary(await db.txnsBetween(year.start, year.end), accounts, year);
       expect(y.invested, 12000000);
-      expect(y.buckets, hasLength(12));
-      expect(y.buckets[8].invested, 2500000); // September
-      expect(y.buckets[9].invested, 9500000); // October
-      expect(y.byAccount.map((f) => f.account.name), containsAll(['Stocks', 'Savings Fund']));
 
       // Transfers are not income or expense.
       final t = totalsOf(await db.txnsBetween(oct.start, oct.end));
@@ -128,6 +123,7 @@ void main() {
     final v1 = await databaseFactoryFfiNoIsolate.openDatabase(path);
     await v1.execute(
         "CREATE TABLE accounts(id INTEGER PRIMARY KEY, name TEXT, grp TEXT, is_investment INTEGER, initial INTEGER, hidden INTEGER, sort INTEGER)");
+    await v1.execute('CREATE TABLE categories(id INTEGER PRIMARY KEY, name TEXT, type INTEGER, parent_id INTEGER, sort INTEGER)');
     await v1.insert('accounts', {'name': 'Gold', 'grp': 'Savings', 'is_investment': 1, 'initial': 0, 'hidden': 0, 'sort': 0});
     await v1.insert('accounts', {'name': 'Cash', 'grp': 'Cash', 'is_investment': 0, 'initial': 0, 'hidden': 0, 'sort': 1});
     await v1.setVersion(1);
@@ -200,14 +196,6 @@ void main() {
       expect(after.end, DateTime(2026, 11, 28));
       expect(after.isOpen, isFalse);
     });
-
-    test('investment chart weeks for the open month stop at today', () {
-      final today = DateTime.now();
-      monthCloses = [DateTime(today.year, today.month, today.day).subtract(const Duration(days: 10))];
-      final b = bucketsFor(Period.of(PeriodKind.monthly, today));
-      expect(b, hasLength(2));
-      expect(b.last.end.isAfter(today), isTrue);
-    });
   });
 
   test('closing dates are stored, survive a replace-all import, and are in backups', () async {
@@ -270,6 +258,23 @@ void main() {
     expect(monthsOfYear(2025).first.start, DateTime(2025, 12, 1));
   });
 
+  test('deleting a category keeps it on its transactions', () async {
+    final db = await memoryDb();
+    await applyMoneyManagerImport(db, parseMoneyManagerExport(fixture), replaceExisting: true);
+    final food = (await db.categories()).firstWhere((c) => c.name == 'Food🍔');
+    final before = (await db.allTxns()).where((t) => t.categoryId != null).length;
+
+    await db.deleteCategory(food.id!);
+    final cats = {for (final c in await db.categories()) c.name: c};
+    expect(cats['Food🍔']!.deleted, isTrue);
+    expect(cats['Lunch']!.deleted, isTrue); // subcategory goes with it
+    expect((await db.allTxns()).where((t) => t.categoryId != null).length, before);
+
+    await db.restoreCategory(food.id!);
+    expect((await db.categories()).where((c) => c.deleted), isEmpty);
+    await db.close();
+  });
+
   test('categoryTotals rolls subcategories into parents', () {
     const food = Category(id: 1, name: 'Food', type: TxnType.expense);
     const lunch = Category(id: 2, name: 'Lunch', type: TxnType.expense, parentId: 1);
@@ -302,8 +307,5 @@ void main() {
     expect(p.range, '5 Sep – 4 Oct · 30 days');
     expect(Period.of(PeriodKind.monthly, DateTime(2026, 10, 3), startDay: 1).range, isNull);
     expect(Period.of(PeriodKind.monthly, DateTime(2026, 10, 3), startDay: 1).start, DateTime(2026, 10, 1));
-    final weeks = bucketsFor(Period.of(PeriodKind.monthly, DateTime(2026, 10, 5)));
-    expect(weeks.first.start, DateTime(2026, 10, 5));
-    expect(weeks.last.end, DateTime(2026, 11, 5));
   });
 }

@@ -72,8 +72,10 @@ class _BudgetScreenState extends State<BudgetScreen> {
                 };
                 final cats = s.topCategories(TxnType.expense)
                   ..sort((a, b) => (d.budgets.containsKey(b.id) ? 1 : 0) - (d.budgets.containsKey(a.id) ? 1 : 0));
-                final totalBudget = d.budgets.values.fold<int>(0, (a, b) => a + b);
-                final totalSpent = d.budgets.keys.fold<int>(0, (a, id) => a + (spent[id] ?? 0));
+                // Budgets of deleted categories don't count.
+                final active = {for (final e in d.budgets.entries) if (!s.isDeletedCategory(e.key)) e.key: e.value};
+                final totalBudget = active.values.fold<int>(0, (a, b) => a + b);
+                final totalSpent = active.keys.fold<int>(0, (a, id) => a + (spent[id] ?? 0));
                 return ListView(
                   children: [
                     Padding(

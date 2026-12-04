@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../data/app_state.dart';
 import 'backup_screen.dart';
 import 'categories_screen.dart';
+import 'deleted_items_screen.dart';
 import 'import_screen.dart';
 import 'month_closing_screen.dart';
 
@@ -54,6 +55,12 @@ class MoreScreen extends StatelessWidget {
             leading: const Icon(Icons.category_outlined),
             title: const Text('Categories'),
             onTap: () => _open(context, const CategoriesScreen()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.delete_outline),
+            title: const Text('Deleted items'),
+            subtitle: const Text('Restore deleted accounts and categories'),
+            onTap: () => _open(context, const DeletedItemsScreen()),
           ),
           ListTile(
             leading: const Icon(Icons.brightness_6_outlined),

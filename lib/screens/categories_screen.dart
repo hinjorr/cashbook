@@ -73,6 +73,11 @@ class _CategoryList extends StatelessWidget {
         }
       case 'delete':
         await s.db.deleteCategory(c.id!);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('${c.name} deleted. Its transactions keep it; restore it from More › Deleted items.'),
+          ));
+        }
     }
     await s.changed();
   }
@@ -107,7 +112,8 @@ class _CategoryList extends StatelessWidget {
           ],
           const Padding(
             padding: EdgeInsets.all(16),
-            child: Text('Deleting a category keeps its transactions as "Uncategorized".'),
+            child: Text('Deleting a category keeps it on its transactions, marked with a bin icon. '
+                'Restore it from More › Deleted items.'),
           ),
         ],
       ),

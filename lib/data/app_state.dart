@@ -84,11 +84,15 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  List<Category> topCategories(TxnType type) =>
-      categories.where((c) => c.type == type && c.parentId == null).toList();
+  /// Top-level categories to pick or list; deleted ones only on request.
+  List<Category> topCategories(TxnType type, {bool includeDeleted = false}) => categories
+      .where((c) => c.type == type && c.parentId == null && (includeDeleted || !c.deleted))
+      .toList();
 
-  List<Category> subcategories(int parentId) =>
-      categories.where((c) => c.parentId == parentId).toList();
+  List<Category> subcategories(int parentId, {bool includeDeleted = false}) =>
+      categories.where((c) => c.parentId == parentId && (includeDeleted || !c.deleted)).toList();
+
+  bool isDeletedCategory(int? id) => categoryById[id]?.deleted ?? false;
 
   String categoryLabel(int? id) {
     final c = categoryById[id];

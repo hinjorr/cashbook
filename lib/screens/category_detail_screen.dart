@@ -28,7 +28,7 @@ class _CategoryDetailScreenState extends State<CategoryDetailScreen> {
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
     final cat = widget.category;
-    final ids = cat == null ? null : {cat.id, for (final c in s.subcategories(cat.id!)) c.id};
+    final ids = cat == null ? null : {cat.id, for (final c in s.subcategories(cat.id!, includeDeleted: true)) c.id};
     bool matches(Txn t) =>
         t.type == widget.type &&
         (ids == null ? (t.categoryId == null || !s.categoryById.containsKey(t.categoryId)) : ids.contains(t.categoryId));

@@ -3,7 +3,7 @@
 # app to log CASHBOOK_READY (home screen shown) or CASHBOOK_STARTUP_ERROR.
 # Prints the app's log either way.
 set -u
-APK=build/app/outputs/flutter-apk/app-release.apk
+APK=build/app/outputs/flutter-apk/app-x86_64-release.apk
 PKG=com.hinjorr.cashbook
 
 adb install -r "$APK"
