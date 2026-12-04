@@ -47,7 +47,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 5,
+        version: 6,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onUpgrade: (db, from, _) async {
           // v2: the Investments group replaces the per-account switch.
@@ -60,6 +60,8 @@ class AppDatabase {
           if (from < 4) await db.execute('ALTER TABLE accounts ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
           // v5: deleting a category keeps it on its transactions.
           if (from < 5) await db.execute('ALTER TABLE categories ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
+          // v6: gold quantity on transfers into/out of gold accounts.
+          if (from < 6) await db.execute('ALTER TABLE txns ADD COLUMN gold_tola REAL');
         },
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -101,7 +103,8 @@ class AppDatabase {
         to_account_id INTEGER REFERENCES accounts(id) ON DELETE CASCADE,
         category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
         note TEXT NOT NULL DEFAULT '',
-        description TEXT NOT NULL DEFAULT ''
+        description TEXT NOT NULL DEFAULT '',
+        gold_tola REAL
       )''');
     await db.execute('CREATE INDEX txns_date ON txns(date)');
     await db.execute('''
@@ -181,6 +184,21 @@ class AppDatabase {
   /// deleted are not restored.
   Future<void> restoreAccount(int id) =>
       db.update('accounts', {'deleted': 0}, where: 'id = ?', whereArgs: [id]);
+
+  /// Tola of gold held in each gold account: bought (transfers in) minus
+  /// sold (transfers out). Keyed by account id.
+  Future<Map<int, double>> goldTola() async {
+    final rows = await db.rawQuery('''
+      SELECT a.id AS acc,
+             COALESCE(SUM(CASE WHEN t.to_account_id = a.id THEN t.gold_tola
+                               WHEN t.account_id = a.id THEN -t.gold_tola END), 0) AS tola
+        FROM accounts a LEFT JOIN txns t
+          ON t.type = 2 AND t.gold_tola IS NOT NULL AND (t.to_account_id = a.id OR t.account_id = a.id)
+       WHERE a.grp = 'Gold'
+       GROUP BY a.id
+    ''');
+    return {for (final r in rows) r['acc'] as int: (r['tola'] as num).toDouble()};
+  }
 
   /// Current balance for every account, keyed by account id.
   Future<Map<int, int>> balances() async {

@@ -26,6 +26,13 @@ class _EditTransactionScreenState extends State<EditTransactionScreen> {
   final _amount = TextEditingController();
   final _note = TextEditingController();
   final _desc = TextEditingController();
+  final _tola = TextEditingController();
+
+  /// A transfer into or out of a gold account, which records the gold's
+  /// quantity in tola.
+  bool _isGoldTransfer(AppState s) =>
+      _type == TxnType.transfer &&
+      ((s.accountById[_accountId]?.isGold ?? false) || (s.accountById[_toAccountId]?.isGold ?? false));
 
   @override
   void initState() {
@@ -41,6 +48,7 @@ class _EditTransactionScreenState extends State<EditTransactionScreen> {
       _amount.text = moneyToInput(t.amount);
       _note.text = t.note;
       _desc.text = t.description;
+      if (t.goldTola != null) _tola.text = formatTola(t.goldTola!);
     } else {
       _type = TxnType.expense;
       final now = DateTime.now();
@@ -56,6 +64,7 @@ class _EditTransactionScreenState extends State<EditTransactionScreen> {
     _amount.dispose();
     _note.dispose();
     _desc.dispose();
+    _tola.dispose();
     super.dispose();
   }
 
@@ -152,6 +161,8 @@ class _EditTransactionScreenState extends State<EditTransactionScreen> {
       error = 'Choose an account.';
     } else if (_type == TxnType.transfer && (_toAccountId == null || _toAccountId == _accountId)) {
       error = 'Choose a different account to transfer to.';
+    } else if (_isGoldTransfer(s) && (double.tryParse(_tola.text.trim()) ?? 0) <= 0) {
+      error = 'Enter how much gold, in tola.';
     }
     if (error != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
@@ -168,6 +179,7 @@ class _EditTransactionScreenState extends State<EditTransactionScreen> {
       categoryId: isTransfer ? null : _categoryId,
       note: _note.text.trim(),
       description: _desc.text.trim(),
+      goldTola: _isGoldTransfer(s) ? double.parse(_tola.text.trim()) : null,
     ));
     await s.changed();
     if (mounted) Navigator.pop(context);
@@ -270,6 +282,20 @@ class _EditTransactionScreenState extends State<EditTransactionScreen> {
               decoration: InputDecoration(labelText: 'Amount', prefixText: '${s.currency} '),
             ),
           ),
+          if (_isGoldTransfer(s))
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: TextField(
+                controller: _tola,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  labelText: (s.accountById[_toAccountId]?.isGold ?? false) ? 'Gold bought' : 'Gold sold',
+                  suffixText: 'tola',
+                  helperText: '1 tola = 11.66 g',
+                  prefixIcon: const Icon(Icons.diamond_outlined, color: goldColor),
+                ),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
             child: TextField(controller: _note, decoration: const InputDecoration(labelText: 'Note')),
@@ -287,7 +313,7 @@ class _EditTransactionScreenState extends State<EditTransactionScreen> {
             Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
-                'Tip: transfers into an account marked "Investment account" count towards your investment stats.',
+                'Tip: transfers into accounts in the Investments or Gold group count as invested in Stats.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),

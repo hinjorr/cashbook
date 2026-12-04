@@ -75,6 +75,8 @@ class _StartupAppState extends State<StartupApp> {
       print('CASHBOOK_READY');
       // Daily Google Drive backup, in the background.
       unawaited(DriveBackup(prefs).autoBackupIfDue(db));
+      // Keep the gold rate fresh (at most every few hours; failures ignored).
+      unawaited(state.refreshGold());
     } catch (e, st) {
       print('CASHBOOK_STARTUP_ERROR while "$_step": $e\n$st');
       if (mounted) {

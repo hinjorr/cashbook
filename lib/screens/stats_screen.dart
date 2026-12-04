@@ -22,8 +22,9 @@ class StatsScreen extends StatefulWidget {
 class _StatsData {
   final List<Txn> txns;
   final Map<int, int> balances;
+  final Map<int, double> goldTola;
 
-  const _StatsData(this.txns, this.balances);
+  const _StatsData(this.txns, this.balances, this.goldTola);
 }
 
 class _StatsScreenState extends State<StatsScreen> with SingleTickerProviderStateMixin {
@@ -53,6 +54,7 @@ class _StatsScreenState extends State<StatsScreen> with SingleTickerProviderStat
               load: () async => _StatsData(
                 await s.db.txnsBetween(_period.start, _period.end),
                 await s.db.balances(),
+                await s.db.goldTola(),
               ),
               builder: (context, data) {
                 final tot = totalsOf(data.txns);
@@ -74,7 +76,7 @@ class _StatsScreenState extends State<StatsScreen> with SingleTickerProviderStat
                         children: [
                           _CategoryStats(type: TxnType.income, txns: data.txns, period: _period),
                           _CategoryStats(type: TxnType.expense, txns: data.txns, period: _period),
-                          _InvestmentStats(summary: inv, balances: data.balances, txns: data.txns),
+                          _InvestmentStats(summary: inv, balances: data.balances, goldTola: data.goldTola, txns: data.txns),
                         ],
                       ),
                     ),
@@ -147,10 +149,11 @@ class _CategoryStats extends StatelessWidget {
 }
 
 class _InvestmentStats extends StatelessWidget {
-  const _InvestmentStats({required this.summary, required this.balances, required this.txns});
+  const _InvestmentStats({required this.summary, required this.balances, required this.goldTola, required this.txns});
 
   final InvestmentSummary summary;
   final Map<int, int> balances;
+  final Map<int, double> goldTola;
   final List<Txn> txns;
 
   @override
@@ -180,7 +183,8 @@ class _InvestmentStats extends StatelessWidget {
       );
     }
 
-    final holdings = invAccounts.fold<int>(0, (a, acc) => a + (balances[acc.id] ?? 0));
+    // Gold counts at today's rate.
+    final holdings = invAccounts.fold<int>(0, (a, acc) => a + s.worth(acc, balances, goldTola));
 
     Widget stat(String label, int v, Color? c) => Expanded(
           child: Card(

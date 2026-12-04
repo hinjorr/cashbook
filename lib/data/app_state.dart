@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../logic/money.dart';
 import '../logic/period.dart' as period;
+import '../services/gold_price.dart';
 import 'database.dart';
 import 'models.dart';
 
@@ -102,6 +103,36 @@ class AppState extends ChangeNotifier {
   }
 
   String accountName(int? id) => accountById[id]?.name ?? '—';
+
+  late final gold = GoldPrices(prefs);
+
+  /// The gold rate in use (paisa per tola), or null if none is known yet.
+  GoldRate? get goldRate => gold.rate;
+
+  /// Fetches the world gold price ([force]: even if the stored one is fresh).
+  Future<void> refreshGold({bool force = false}) async {
+    if (force) {
+      await gold.refresh();
+    } else if (!await gold.refreshIfStale()) {
+      return;
+    }
+    notifyListeners();
+  }
+
+  /// Sets the user's own rate per tola, or clears it with null.
+  Future<void> setMyGoldRate(int? paisaPerTola) async {
+    await gold.setMyRate(paisaPerTola);
+    notifyListeners();
+  }
+
+  /// What an account is worth now: for gold accounts, the gold it holds at
+  /// the current rate (or what was paid if no rate is known); otherwise its
+  /// balance.
+  int worth(Account a, Map<int, int> balances, Map<int, double> goldTola) {
+    final rate = goldRate;
+    if (a.isGold && rate != null) return ((goldTola[a.id] ?? 0) * rate.perTola).round();
+    return balances[a.id] ?? 0;
+  }
 
   /// Accounts that haven't been deleted: the ones to list, total and pick.
   List<Account> get activeAccounts => accounts.where((a) => !a.deleted).toList();

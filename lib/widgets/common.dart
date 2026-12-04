@@ -11,6 +11,13 @@ const incomeColor = Color(0xFF2F80ED);
 const expenseColor = Color(0xFFF2675A);
 const transferColor = Color(0xFF8E8E93);
 const investColor = Color(0xFF27AE60);
+const goldColor = Color(0xFFD4A017);
+
+/// Tola with up to 3 decimals and no trailing zeros, e.g. "2.5".
+String formatTola(double t) {
+  final s = t.toStringAsFixed(3);
+  return s.contains('.') ? s.replaceFirst(RegExp(r'\.?0+$'), '') : s;
+}
 
 /// Chart palette, close to Money Manager's warm-to-cool ordering.
 const chartColors = [
@@ -204,6 +211,7 @@ class TxnTile extends StatelessWidget {
     }
     final extra = [
       if (showDate) DateFormat('d MMM yyyy').format(t.date),
+      if (t.goldTola != null) '${formatTola(t.goldTola!)} tola',
       if (t.note.isNotEmpty) t.note,
     ].join(' · ');
 

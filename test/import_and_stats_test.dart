@@ -1,6 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:cashbook/data/app_state.dart';
+import 'package:cashbook/services/gold_price.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cashbook/data/database.dart';
 import 'package:cashbook/data/models.dart';
 import 'package:cashbook/logic/money.dart';
@@ -125,6 +130,8 @@ void main() {
     await v1.execute(
         "CREATE TABLE accounts(id INTEGER PRIMARY KEY, name TEXT, grp TEXT, is_investment INTEGER, initial INTEGER, hidden INTEGER, sort INTEGER)");
     await v1.execute('CREATE TABLE categories(id INTEGER PRIMARY KEY, name TEXT, type INTEGER, parent_id INTEGER, sort INTEGER)');
+    await v1.execute(
+        "CREATE TABLE txns(id INTEGER PRIMARY KEY, type INTEGER, date INTEGER, amount INTEGER, account_id INTEGER, to_account_id INTEGER, category_id INTEGER, note TEXT, description TEXT)");
     await v1.insert('accounts', {'name': 'Gold', 'grp': 'Savings', 'is_investment': 1, 'initial': 0, 'hidden': 0, 'sort': 0});
     await v1.insert('accounts', {'name': 'Cash', 'grp': 'Cash', 'is_investment': 0, 'initial': 0, 'hidden': 0, 'sort': 1});
     await v1.setVersion(1);
@@ -281,6 +288,63 @@ void main() {
     expect(formatMoney(247050), 'Rs 2,470.50');
     expect(formatMoney(-500000, showSign: true), '-Rs 5,000');
     expect(formatMoney(0), 'Rs 0');
+  });
+
+  group('gold', () {
+    test('world price converts to rupees per tola', () {
+      // Prices seen on 4 Dec 2026: USD 3655.57 per troy ounce, PKR 276.32 per USD.
+      expect(tolaPriceFromWorld(3655.570068, 276.32362), closeTo(37879513, 1));
+    });
+
+    test('fetches and stores the world price; my rate overrides it', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final client = MockClient((req) async {
+        if (req.url.host == 'api.gold-api.com') {
+          return http.Response('{"currency":"USD","name":"Gold","price":3655.570068,"symbol":"XAU"}', 200);
+        }
+        return http.Response('{"result":"success","base_code":"USD","rates":{"PKR":276.32362}}', 200);
+      });
+      final gold = GoldPrices(prefs, client: client);
+      expect(gold.rate, isNull);
+      await gold.refresh();
+      expect(gold.rate!.perTola, closeTo(37879513, 1));
+      expect(gold.rate!.mine, isFalse);
+      expect(gold.isStale, isFalse);
+
+      await gold.setMyRate(40000000);
+      expect(gold.rate!.perTola, 40000000);
+      expect(gold.rate!.mine, isTrue);
+      await gold.setMyRate(null);
+      expect(gold.rate!.mine, isFalse);
+    });
+
+    test('a bad response is rejected and keeps the old price', () async {
+      SharedPreferences.setMockInitialValues({'gold_world_rate': 123, 'gold_world_at': 0});
+      final prefs = await SharedPreferences.getInstance();
+      final gold = GoldPrices(prefs, client: MockClient((_) async => http.Response('oops', 500)));
+      expect(await gold.refreshIfStale(), isFalse);
+      expect(gold.rate!.perTola, 123);
+    });
+
+    test('tola held = bought minus sold, valued at the rate', () async {
+      final db = await memoryDb();
+      final cash = await db.saveAccount(const Account(name: 'Main'));
+      final goldId = await db.saveAccount(const Account(name: 'My gold', group: 'Gold'));
+      await db.saveTxn(Txn(type: TxnType.transfer, date: DateTime(2026, 12, 1), amount: 90000000,
+          accountId: cash, toAccountId: goldId, goldTola: 2.5));
+      await db.saveTxn(Txn(type: TxnType.transfer, date: DateTime(2026, 12, 2), amount: 20000000,
+          accountId: goldId, toAccountId: cash, goldTola: 0.5));
+      final tola = await db.goldTola();
+      expect(tola[goldId], closeTo(2.0, 1e-9));
+      final acc = (await db.accounts()).firstWhere((a) => a.id == goldId);
+      expect(acc.isGold && acc.isInvestment, isTrue);
+
+      SharedPreferences.setMockInitialValues({'gold_my_rate': 40000000, 'gold_my_at': 0});
+      final state = AppState(db, await SharedPreferences.getInstance());
+      expect(state.worth(acc, await db.balances(), tola), 80000000); // 2 tola x Rs 400,000
+      await db.close();
+    });
   });
 
   test('categoryTotals rolls subcategories into parents', () {

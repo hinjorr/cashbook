@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
@@ -20,13 +21,16 @@ class AccountsScreen extends StatelessWidget {
         onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EditAccountScreen())),
         child: const Icon(Icons.add),
       ),
-      body: Reloading<Map<int, int>>(
-        load: s.db.balances,
-        builder: (context, bal) {
+      body: Reloading<(Map<int, int>, Map<int, double>)>(
+        load: () async => (await s.db.balances(), await s.db.goldTola()),
+        builder: (context, data) {
+          final (bal, tola) = data;
+          // Gold accounts count at their current value.
+          int worth(Account a) => s.worth(a, bal, tola);
           final active = s.activeAccounts;
           var assets = 0, liabilities = 0;
           for (final a in active) {
-            final b = bal[a.id] ?? 0;
+            final b = worth(a);
             if (b >= 0) {
               assets += b;
             } else {
@@ -64,20 +68,25 @@ class AccountsScreen extends StatelessWidget {
                     child: Row(children: [
                       Text(g, style: Theme.of(context).textTheme.titleSmall),
                       const Spacer(),
-                      Text(s.money(groups[g]!.fold(0, (a, acc) => a + (bal[acc.id] ?? 0))),
+                      Text(s.money(groups[g]!.fold(0, (a, acc) => a + worth(acc))),
                           style: Theme.of(context).textTheme.bodySmall),
                     ]),
                   ),
                   for (final a in groups[g]!)
                     ListTile(
                       leading: Icon(
-                        a.isInvestment ? Icons.trending_up : Icons.account_balance_wallet_outlined,
-                        color: a.isInvestment ? investColor : null,
+                        a.isGold
+                            ? Icons.diamond_outlined
+                            : a.isInvestment
+                                ? Icons.trending_up
+                                : Icons.account_balance_wallet_outlined,
+                        color: a.isGold ? goldColor : (a.isInvestment ? investColor : null),
                       ),
                       title: Text(a.name + (a.hidden ? ' (hidden)' : '')),
+                      subtitle: a.isGold ? Text('${formatTola(tola[a.id] ?? 0)} tola') : null,
                       trailing: Text(
-                        s.money(bal[a.id] ?? 0),
-                        style: TextStyle(color: (bal[a.id] ?? 0) < 0 ? expenseColor : incomeColor),
+                        s.money(worth(a)),
+                        style: TextStyle(color: worth(a) < 0 ? expenseColor : incomeColor),
                       ),
                       onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountDetailScreen(account: a))),
                     ),
@@ -130,6 +139,7 @@ class _AccountDetailScreenState extends State<AccountDetailScreen> {
       ),
       body: Column(
         children: [
+          if (acc.isGold) _GoldCard(account: acc),
           PeriodBar(
             period: _period,
             kinds: const [PeriodKind.monthly, PeriodKind.yearly, PeriodKind.all],
@@ -169,6 +179,149 @@ class _AccountDetailScreenState extends State<AccountDetailScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Gold held, today's rate, current value and profit or loss, with buttons
+/// to set your own rate or fetch the world price.
+class _GoldCard extends StatefulWidget {
+  const _GoldCard({required this.account});
+
+  final Account account;
+
+  @override
+  State<_GoldCard> createState() => _GoldCardState();
+}
+
+class _GoldCardState extends State<_GoldCard> {
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh(force: false);
+  }
+
+  Future<void> _refresh({required bool force}) async {
+    final s = context.read<AppState>();
+    setState(() => _busy = true);
+    try {
+      await s.refreshGold(force: force);
+      // Asking for the world price switches away from your own rate.
+      if (force && (s.goldRate?.mine ?? false)) await s.setMyGoldRate(null);
+    } catch (e) {
+      if (mounted && force) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't fetch the gold price. Check your internet and try again.")),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _setMyRate() async {
+    final s = context.read<AppState>();
+    final current = s.goldRate;
+    final c = TextEditingController(text: current == null ? '' : moneyToInput(current.perTola));
+    final v = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Your gold rate'),
+        content: TextField(
+          controller: c,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: InputDecoration(
+            prefixText: '${s.currency} ',
+            suffixText: 'per tola',
+            helperText: 'E.g. today\'s local (sarafa) rate for 24k.',
+          ),
+        ),
+        actions: [
+          if (current?.mine ?? false)
+            TextButton(onPressed: () => Navigator.pop(ctx, ''), child: const Text('Use world price')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, c.text), child: const Text('Save')),
+        ],
+      ),
+    );
+    if (v == null) return;
+    await s.setMyGoldRate(v.trim().isEmpty ? null : parseMoney(v));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final theme = Theme.of(context);
+    final rate = s.goldRate;
+    return Reloading<(Map<int, int>, Map<int, double>)>(
+      load: () async => (await s.db.balances(), await s.db.goldTola()),
+      builder: (context, data) {
+        final (bal, tola) = data;
+        final held = tola[widget.account.id] ?? 0;
+        final paid = bal[widget.account.id] ?? 0;
+        final value = rate == null ? null : (held * rate.perTola).round();
+        final gain = value == null ? null : value - paid;
+        final when = rate == null ? '' : DateFormat('d MMM, h:mm a').format(rate.at);
+
+        Widget figure(String label, String text, {Color? color, bool big = false}) => Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(label, style: theme.textTheme.bodySmall),
+                Text(text,
+                    style: (big ? theme.textTheme.titleLarge : theme.textTheme.titleMedium)
+                        ?.copyWith(color: color, fontWeight: FontWeight.w700)),
+              ]),
+            );
+
+        return Card(
+          margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  figure('Gold held', '${formatTola(held)} tola', big: true),
+                  figure('Worth now', value == null ? '—' : s.money(value), big: true, color: goldColor),
+                ]),
+                const SizedBox(height: 12),
+                Row(children: [
+                  figure('You paid', s.money(paid)),
+                  figure(
+                    gain == null || gain >= 0 ? 'Profit' : 'Loss',
+                    gain == null ? '—' : s.money(gain.abs()),
+                    color: gain == null ? null : (gain >= 0 ? investColor : expenseColor),
+                  ),
+                ]),
+                const SizedBox(height: 12),
+                Text(
+                  rate == null
+                      ? 'No gold rate yet. Fetch the world price or set your own.'
+                      : '${s.money(rate.perTola)} per tola (24k) · '
+                          '${rate.mine ? 'your rate, set $when' : 'world price, $when'}',
+                  style: theme.textTheme.bodySmall,
+                ),
+                Row(children: [
+                  TextButton.icon(
+                    onPressed: _setMyRate,
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                    label: const Text('Set my rate'),
+                  ),
+                  TextButton.icon(
+                    onPressed: _busy ? null : () => _refresh(force: true),
+                    icon: _busy
+                        ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                        : const Icon(Icons.refresh, size: 18),
+                    label: const Text('World price'),
+                  ),
+                ]),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -263,7 +416,8 @@ class _EditAccountScreenState extends State<EditAccountScreen> {
             initialValue: _group,
             decoration: const InputDecoration(
               labelText: 'Group',
-              helperText: 'Transfers into accounts in the Investments group count as invested in Stats.',
+              helperText: 'Transfers into Investments or Gold accounts count as invested in Stats. '
+                  'Gold accounts are counted in tola and valued at today\'s gold rate.',
               helperMaxLines: 2,
             ),
             items: [for (final g in groups) DropdownMenuItem(value: g, child: Text(g))],

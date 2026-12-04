@@ -10,6 +10,7 @@ const accountGroups = [
   'Card',
   'Savings',
   'Investments',
+  'Gold',
   'Loan',
   'Insurance',
   'Others',
@@ -17,6 +18,10 @@ const accountGroups = [
 
 /// Accounts in this group count as investments in Stats.
 const investmentGroup = 'Investments';
+
+/// Accounts in this group hold gold, counted in tola and valued at the
+/// current gold rate. They count as investments too.
+const goldGroup = 'Gold';
 
 class Account {
   final int? id;
@@ -41,7 +46,9 @@ class Account {
   });
 
   /// Transfers into an account in the Investments group count as invested.
-  bool get isInvestment => group == investmentGroup;
+  bool get isInvestment => group == investmentGroup || group == goldGroup;
+
+  bool get isGold => group == goldGroup;
 
   Account copyWith({
     String? name,
@@ -142,6 +149,10 @@ class Txn {
   final String note;
   final String description;
 
+  /// Tola of gold bought or sold, for transfers into or out of a gold
+  /// account. Always positive; the transfer's direction says which.
+  final double? goldTola;
+
   const Txn({
     this.id,
     required this.type,
@@ -152,6 +163,7 @@ class Txn {
     this.categoryId,
     this.note = '',
     this.description = '',
+    this.goldTola,
   });
 
   Map<String, Object?> toMap() => {
@@ -164,6 +176,7 @@ class Txn {
         'category_id': categoryId,
         'note': note,
         'description': description,
+        'gold_tola': goldTola,
       };
 
   factory Txn.fromMap(Map<String, Object?> m) => Txn(
@@ -176,6 +189,7 @@ class Txn {
         categoryId: m['category_id'] as int?,
         note: (m['note'] as String?) ?? '',
         description: (m['description'] as String?) ?? '',
+        goldTola: (m['gold_tola'] as num?)?.toDouble(),
       );
 }
 
