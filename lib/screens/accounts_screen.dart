@@ -23,8 +23,10 @@ class AccountsScreen extends StatelessWidget {
       body: Reloading<Map<int, int>>(
         load: s.db.balances,
         builder: (context, bal) {
+          final active = s.activeAccounts;
+          final deleted = s.accounts.where((a) => a.deleted).toList();
           var assets = 0, liabilities = 0;
-          for (final a in s.accounts) {
+          for (final a in active) {
             final b = bal[a.id] ?? 0;
             if (b >= 0) {
               assets += b;
@@ -33,7 +35,7 @@ class AccountsScreen extends StatelessWidget {
             }
           }
           final groups = <String, List<Account>>{};
-          for (final a in s.accounts) {
+          for (final a in active) {
             groups.putIfAbsent(a.group, () => []).add(a);
           }
           final order = [...accountGroups, ...groups.keys.where((g) => !accountGroups.contains(g))];
@@ -81,6 +83,27 @@ class AccountsScreen extends StatelessWidget {
                       onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountDetailScreen(account: a))),
                     ),
                 ],
+              if (deleted.isNotEmpty)
+                ExpansionTile(
+                  leading: const Icon(Icons.delete_outline),
+                  title: Text('Deleted accounts (${deleted.length})'),
+                  subtitle: const Text('Not in totals; their past transactions are kept'),
+                  children: [
+                    for (final a in deleted)
+                      ListTile(
+                        leading: const Icon(Icons.delete_outline),
+                        title: Text(a.name),
+                        trailing: TextButton(
+                          onPressed: () async {
+                            await s.db.restoreAccount(a.id!);
+                            await s.changed();
+                          },
+                          child: const Text('Restore'),
+                        ),
+                        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => AccountDetailScreen(account: a))),
+                      ),
+                  ],
+                ),
             ],
           );
         },
@@ -110,12 +133,21 @@ class _AccountDetailScreenState extends State<AccountDetailScreen> {
     final acc = s.accountById[widget.account.id] ?? widget.account;
     return Scaffold(
       appBar: AppBar(
-        title: Text(acc.name),
+        title: Text.rich(accountSpan(s, acc.id, size: 22)),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.edit_outlined),
-            onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => EditAccountScreen(account: acc))),
-          ),
+          if (acc.deleted)
+            TextButton(
+              onPressed: () async {
+                await s.db.restoreAccount(acc.id!);
+                await s.changed();
+              },
+              child: const Text('Restore'),
+            )
+          else
+            IconButton(
+              icon: const Icon(Icons.edit_outlined),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => EditAccountScreen(account: acc))),
+            ),
         ],
       ),
       body: Column(
@@ -206,11 +238,22 @@ class _EditAccountScreenState extends State<EditAccountScreen> {
   }
 
   Future<void> _delete() async {
+    final s = context.read<AppState>();
+    final account = widget.account!;
+    final month = Period.of(PeriodKind.monthly, DateTime.now());
+    final counts = await s.db.accountTxnCounts(account.id!, month.start);
+    if (!mounted) return;
+    String n(int c) => c == 1 ? '1 transaction' : '$c transactions';
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: Text('Delete ${widget.account!.name}?'),
-        content: const Text('All transactions of this account will be deleted too. Consider hiding it instead.'),
+        title: Text('Delete ${account.name}?'),
+        content: Text(
+          '${counts.removed == 0 ? 'Nothing' : n(counts.removed)} from this month (${month.label}) will be deleted.\n\n'
+          '${counts.kept == 0 ? 'There are no earlier transactions.' : '${n(counts.kept)} from earlier months will be kept'
+              ' and show the account with a bin icon.'}\n\n'
+          'The account leaves your account list and totals. You can restore it from Accounts › Deleted accounts.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
           TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
@@ -218,8 +261,7 @@ class _EditAccountScreenState extends State<EditAccountScreen> {
       ),
     );
     if (ok != true || !mounted) return;
-    final s = context.read<AppState>();
-    await s.db.deleteAccount(widget.account!.id!);
+    await s.db.deleteAccount(account.id!, from: month.start);
     await s.changed();
     if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
   }

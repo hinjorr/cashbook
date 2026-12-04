@@ -229,6 +229,33 @@ void main() {
     await db.close();
   });
 
+  test('deleting an account keeps earlier transactions and removes this month\'s', () async {
+    final db = await memoryDb();
+    await applyMoneyManagerImport(db, parseMoneyManagerExport(fixture), replaceExisting: true);
+    final stocks = (await db.accounts()).firstWhere((a) => a.name == 'Stocks');
+    // Stocks: 6 Sep in, 9 Oct out, 15 Oct in. Pretend this month began 10 Oct.
+    final from = DateTime(2026, 10, 10);
+    final counts = await db.accountTxnCounts(stocks.id!, from);
+    expect(counts.kept, 2);
+    expect(counts.removed, 1);
+
+    await db.deleteAccount(stocks.id!, from: from);
+    final after = (await db.accounts()).firstWhere((a) => a.id == stocks.id);
+    expect(after.deleted, isTrue);
+    final left = (await db.allTxns()).where((t) => t.accountId == stocks.id || t.toAccountId == stocks.id);
+    expect(left.map((t) => t.date.day).toSet(), {6, 9});
+    expect((await db.allTxns()).length, 7);
+
+    // Kept in backups, and can be restored.
+    final dump = jsonDecode(jsonEncode(await db.exportData())) as Map<String, Object?>;
+    final saved = (dump['accounts'] as List).cast<Map>().firstWhere((a) => a['name'] == 'Stocks');
+    expect(saved['deleted'], 1);
+
+    await db.restoreAccount(stocks.id!);
+    expect((await db.accounts()).firstWhere((a) => a.id == stocks.id).deleted, isFalse);
+    await db.close();
+  });
+
   test('categoryTotals rolls subcategories into parents', () {
     const food = Category(id: 1, name: 'Food', type: TxnType.expense);
     const lunch = Category(id: 2, name: 'Lunch', type: TxnType.expense, parentId: 1);

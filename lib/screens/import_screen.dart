@@ -122,11 +122,11 @@ class _ImportScreenState extends State<ImportScreen> {
           onPressed: p.rows.isEmpty ? null : _import,
           child: Text('Import ${p.rows.length} rows'),
         ),
-        if (s.accounts.isNotEmpty && !_replace)
+        if (s.activeAccounts.isNotEmpty && !_replace)
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(
-              'Accounts with the same name as existing ones (${s.accounts.map((a) => a.name).join(', ')}) will be merged.',
+              'Accounts with the same name as existing ones (${s.activeAccounts.map((a) => a.name).join(', ')}) will be merged.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
@@ -205,7 +205,7 @@ class _ReportView extends StatelessWidget {
         const Text('These go in the Investments group; money you transfer into them is counted in Stats › Invested. '
             'You can change an account\'s group later under Accounts.'),
         const SizedBox(height: 8),
-        for (final a in s.accounts)
+        for (final a in s.activeAccounts)
           SwitchListTile(
             title: Text(a.name),
             subtitle: Text(a.group),

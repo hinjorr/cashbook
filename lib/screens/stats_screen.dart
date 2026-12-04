@@ -166,7 +166,7 @@ class _InvestmentStats extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
-    final invAccounts = s.accounts.where((a) => a.isInvestment).toList();
+    final invAccounts = s.activeAccounts.where((a) => a.isInvestment).toList();
     if (invAccounts.isEmpty) {
       return Padding(
         padding: const EdgeInsets.all(24),

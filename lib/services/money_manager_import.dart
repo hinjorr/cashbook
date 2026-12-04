@@ -273,7 +273,10 @@ Future<ImportReport> applyMoneyManagerImport(
 }) async {
   if (replaceExisting) await db.wipe();
 
-  final accounts = {for (final a in await db.accounts()) a.name.toLowerCase(): a.id!};
+  // Match by name, preferring an active account over a deleted one with the
+  // same name (a deleted one still matches, so its old rows aren't duplicated).
+  final all = await db.accounts()..sort((a, b) => (b.deleted ? 1 : 0) - (a.deleted ? 1 : 0));
+  final accounts = {for (final a in all) a.name.toLowerCase(): a.id!};
   final cats = await db.categories();
   final catIds = <String, int>{
     for (final c in cats)

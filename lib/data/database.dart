@@ -47,7 +47,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 3,
+        version: 4,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onUpgrade: (db, from, _) async {
           // v2: the Investments group replaces the per-account switch.
@@ -56,6 +56,8 @@ class AppDatabase {
           }
           // v3: manual month closing.
           if (from < 3) await _createMonthCloses(db);
+          // v4: deleting an account keeps its past transactions.
+          if (from < 4) await db.execute('ALTER TABLE accounts ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0');
         },
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -75,7 +77,8 @@ class AppDatabase {
         is_investment INTEGER NOT NULL DEFAULT 0,
         initial INTEGER NOT NULL DEFAULT 0,
         hidden INTEGER NOT NULL DEFAULT 0,
-        sort INTEGER NOT NULL DEFAULT 0
+        sort INTEGER NOT NULL DEFAULT 0,
+        deleted INTEGER NOT NULL DEFAULT 0
       )''');
     await db.execute('''
       CREATE TABLE categories(
@@ -149,8 +152,32 @@ class AppDatabase {
     return a.id!;
   }
 
-  Future<void> deleteAccount(int id) =>
-      db.delete('accounts', where: 'id = ?', whereArgs: [id]);
+  static const _accountTxns = '(account_id = ? OR to_account_id = ?)';
+
+  /// How many of the account's transactions are dated before [from], and
+  /// from [from] on. Used to explain what deleting the account will do.
+  Future<({int kept, int removed})> accountTxnCounts(int id, DateTime from) async {
+    final ms = from.millisecondsSinceEpoch;
+    Future<int> count(String cmp) async {
+      final r = await db.rawQuery('SELECT COUNT(*) AS n FROM txns WHERE $_accountTxns AND date $cmp ?', [id, id, ms]);
+      return r.first['n'] as int;
+    }
+
+    return (kept: await count('<'), removed: await count('>='));
+  }
+
+  /// Deletes an account but keeps its history: its transactions dated from
+  /// [from] (the start of the current month) are removed, older ones stay and
+  /// show the account as deleted.
+  Future<void> deleteAccount(int id, {required DateTime from}) => db.transaction((tx) async {
+        await tx.delete('txns', where: '$_accountTxns AND date >= ?', whereArgs: [id, id, from.millisecondsSinceEpoch]);
+        await tx.update('accounts', {'deleted': 1}, where: 'id = ?', whereArgs: [id]);
+      });
+
+  /// Brings back a deleted account. Transactions removed when it was
+  /// deleted are not restored.
+  Future<void> restoreAccount(int id) =>
+      db.update('accounts', {'deleted': 0}, where: 'id = ?', whereArgs: [id]);
 
   /// Current balance for every account, keyed by account id.
   Future<Map<int, int>> balances() async {

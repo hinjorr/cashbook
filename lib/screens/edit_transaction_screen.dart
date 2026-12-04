@@ -46,7 +46,7 @@ class _EditTransactionScreenState extends State<EditTransactionScreen> {
       final now = DateTime.now();
       final d = widget.initialDate ?? now;
       _date = DateTime(d.year, d.month, d.day, now.hour, now.minute);
-      final visible = s.accounts.where((a) => !a.hidden);
+      final visible = s.activeAccounts.where((a) => !a.hidden);
       _accountId = visible.isEmpty ? null : visible.first.id;
     }
   }
@@ -82,7 +82,7 @@ class _EditTransactionScreenState extends State<EditTransactionScreen> {
           shrinkWrap: true,
           children: [
             ListTile(title: Text(title, style: Theme.of(context).textTheme.titleMedium)),
-            for (final a in s.accounts.where((a) => !a.hidden && a.id != exclude))
+            for (final a in s.activeAccounts.where((a) => !a.hidden && a.id != exclude))
               ListTile(
                 leading: Icon(a.isInvestment ? Icons.trending_up : Icons.account_balance_wallet_outlined,
                     color: a.isInvestment ? investColor : null),
@@ -238,7 +238,7 @@ class _EditTransactionScreenState extends State<EditTransactionScreen> {
           ),
           row('Date', Text(DateFormat('EEE, d MMM yyyy  h:mm a').format(_date)), onTap: _pickDate),
           const Divider(height: 1),
-          row(_type == TxnType.transfer ? 'From' : 'Account', Text(s.accountName(_accountId)), onTap: () async {
+          row(_type == TxnType.transfer ? 'From' : 'Account', Text.rich(accountSpan(s, _accountId)), onTap: () async {
             final id = await _pickAccount('Account');
             if (id != null) setState(() => _accountId = id);
           }),
@@ -247,7 +247,7 @@ class _EditTransactionScreenState extends State<EditTransactionScreen> {
             row(
               'To',
               Row(children: [
-                Text(s.accountName(_toAccountId)),
+                Text.rich(accountSpan(s, _toAccountId)),
                 if (toInv) ...[
                   const SizedBox(width: 8),
                   const Chip(label: Text('Investment'), visualDensity: VisualDensity.compact),

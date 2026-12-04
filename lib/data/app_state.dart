@@ -98,4 +98,9 @@ class AppState extends ChangeNotifier {
   }
 
   String accountName(int? id) => accountById[id]?.name ?? '—';
+
+  /// Accounts that haven't been deleted: the ones to list, total and pick.
+  List<Account> get activeAccounts => accounts.where((a) => !a.deleted).toList();
+
+  bool isDeletedAccount(int? id) => accountById[id]?.deleted ?? false;
 }

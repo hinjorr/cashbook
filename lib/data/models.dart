@@ -26,6 +26,10 @@ class Account {
   final bool hidden;
   final int sort;
 
+  /// Deleted accounts keep their past transactions but drop out of the
+  /// account list, totals and pickers.
+  final bool deleted;
+
   const Account({
     this.id,
     required this.name,
@@ -33,6 +37,7 @@ class Account {
     this.initialBalance = 0,
     this.hidden = false,
     this.sort = 0,
+    this.deleted = false,
   });
 
   /// Transfers into an account in the Investments group count as invested.
@@ -44,6 +49,7 @@ class Account {
     int? initialBalance,
     bool? hidden,
     int? sort,
+    bool? deleted,
   }) =>
       Account(
         id: id,
@@ -52,6 +58,7 @@ class Account {
         initialBalance: initialBalance ?? this.initialBalance,
         hidden: hidden ?? this.hidden,
         sort: sort ?? this.sort,
+        deleted: deleted ?? this.deleted,
       );
 
   Map<String, Object?> toMap() => {
@@ -63,6 +70,7 @@ class Account {
         'initial': initialBalance,
         'hidden': hidden ? 1 : 0,
         'sort': sort,
+        'deleted': deleted ? 1 : 0,
       };
 
   factory Account.fromMap(Map<String, Object?> m) => Account(
@@ -72,6 +80,7 @@ class Account {
         initialBalance: m['initial'] as int? ?? 0,
         hidden: (m['hidden'] as int? ?? 0) == 1,
         sort: m['sort'] as int? ?? 0,
+        deleted: (m['deleted'] as int? ?? 0) == 1,
       );
 }
 

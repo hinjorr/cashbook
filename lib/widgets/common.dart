@@ -34,6 +34,22 @@ Color colorFor(TxnType t) => switch (t) {
       TxnType.transfer => transferColor,
     };
 
+/// An account's name, with a bin icon in front when the account was deleted.
+InlineSpan accountSpan(AppState s, int? id, {double size = 14}) {
+  final name = s.accountName(id);
+  if (!s.isDeletedAccount(id)) return TextSpan(text: name);
+  return TextSpan(children: [
+    WidgetSpan(
+      alignment: PlaceholderAlignment.middle,
+      child: Padding(
+        padding: const EdgeInsets.only(right: 2),
+        child: Icon(Icons.delete_outline, size: size, semanticLabel: 'deleted account'),
+      ),
+    ),
+    TextSpan(text: name),
+  ]);
+}
+
 /// "‹ Oct 2026 ›" header with an optional period-kind dropdown.
 class PeriodBar extends StatelessWidget {
   const PeriodBar({
@@ -178,9 +194,10 @@ class TxnTile extends StatelessWidget {
     final toInv = isTransfer && (s.accountById[t.toAccountId]?.isInvestment ?? false) &&
         !(s.accountById[t.accountId]?.isInvestment ?? false);
     final title = isTransfer ? (toInv ? 'Investment' : 'Transfer') : s.categoryLabel(t.categoryId);
-    final subtitle = isTransfer
-        ? '${s.accountName(t.accountId)} → ${s.accountName(t.toAccountId)}'
-        : s.accountName(t.accountId);
+    final accounts = <InlineSpan>[
+      accountSpan(s, t.accountId),
+      if (isTransfer) ...[const TextSpan(text: ' → '), accountSpan(s, t.toAccountId)],
+    ];
     var color = toInv ? investColor : colorFor(t.type);
     if (forAccountId != null && isTransfer) {
       color = t.toAccountId == forAccountId ? incomeColor : expenseColor;
@@ -193,8 +210,8 @@ class TxnTile extends StatelessWidget {
     return ListTile(
       dense: true,
       title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        extra.isEmpty ? subtitle : '$extra\n$subtitle',
+      subtitle: Text.rich(
+        TextSpan(children: [if (extra.isNotEmpty) TextSpan(text: '$extra\n'), ...accounts]),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
