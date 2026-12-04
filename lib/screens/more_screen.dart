@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
 import 'backup_screen.dart';
-import 'budget_screen.dart';
 import 'categories_screen.dart';
 import 'import_screen.dart';
 import 'month_closing_screen.dart';
@@ -55,11 +54,6 @@ class MoreScreen extends StatelessWidget {
             leading: const Icon(Icons.category_outlined),
             title: const Text('Categories'),
             onTap: () => _open(context, const CategoriesScreen()),
-          ),
-          ListTile(
-            leading: const Icon(Icons.pie_chart_outline),
-            title: const Text('Budgets'),
-            onTap: () => _open(context, const BudgetScreen()),
           ),
           ListTile(
             leading: const Icon(Icons.brightness_6_outlined),

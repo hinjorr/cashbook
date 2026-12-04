@@ -76,6 +76,13 @@ class _BudgetScreenState extends State<BudgetScreen> {
                 final totalSpent = d.budgets.keys.fold<int>(0, (a, id) => a + (spent[id] ?? 0));
                 return ListView(
                   children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                      child: Text(
+                        'Tap a category to set its monthly budget.',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
                     if (totalBudget > 0)
                       _BudgetTile(title: 'Total', budget: totalBudget, spent: totalSpent, bold: true),
                     for (final c in cats)

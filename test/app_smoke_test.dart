@@ -52,6 +52,11 @@ void main() {
     expect(find.text('Investments'), findsOneWidget);
     expect(find.text('Stocks'), findsOneWidget);
 
+    // Budget tab.
+    await tester.tap(find.text('Budget'));
+    await settle();
+    expect(find.text('Budgets'), findsOneWidget);
+
     // More › Import screen opens.
     await tester.tap(find.text('More'));
     await settle();
