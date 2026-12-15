@@ -31,6 +31,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
 
   Future<void> _edit(Category c, int? current) async {
     final s = context.read<AppState>();
+    final month = _period;
     final ctl = TextEditingController(text: current == null ? '' : moneyToInput(current));
     final v = await showDialog<String>(
       context: context,
@@ -40,7 +41,11 @@ class _BudgetScreenState extends State<BudgetScreen> {
           controller: ctl,
           autofocus: true,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: InputDecoration(prefixText: '${s.currency} ', helperText: 'Leave empty to remove'),
+          decoration: InputDecoration(
+            prefixText: '${s.currency} ',
+            helperText: 'Applies from ${month.label} onwards; earlier months keep theirs. Leave empty to remove.',
+            helperMaxLines: 3,
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
@@ -49,7 +54,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
       ),
     );
     if (v == null) return;
-    await s.db.setBudget(c.id!, parseMoney(v));
+    await s.db.setBudget(c.id!, parseMoney(v), from: month.start);
     await s.changed();
   }
 
@@ -64,7 +69,7 @@ class _BudgetScreenState extends State<BudgetScreen> {
           Expanded(
             child: Reloading<_BudgetData>(
               deps: [_period],
-              load: () async => _BudgetData(await s.db.budgets(), await s.db.txnsBetween(_period.start, _period.end)),
+              load: () async => _BudgetData(await s.db.budgets(_period), await s.db.txnsBetween(_period.start, _period.end)),
               builder: (context, d) {
                 final spent = {
                   for (final t in categoryTotals(d.txns, TxnType.expense, s.categoryById))

@@ -132,6 +132,9 @@ void main() {
     await v1.execute('CREATE TABLE categories(id INTEGER PRIMARY KEY, name TEXT, type INTEGER, parent_id INTEGER, sort INTEGER)');
     await v1.execute(
         "CREATE TABLE txns(id INTEGER PRIMARY KEY, type INTEGER, date INTEGER, amount INTEGER, account_id INTEGER, to_account_id INTEGER, category_id INTEGER, note TEXT, description TEXT)");
+    await v1.execute('CREATE TABLE budgets(category_id INTEGER PRIMARY KEY, amount INTEGER NOT NULL)');
+    await v1.insert('categories', {'id': 1, 'name': 'Food', 'type': 1, 'sort': 0});
+    await v1.insert('budgets', {'category_id': 1, 'amount': 1000000});
     await v1.insert('accounts', {'name': 'Gold', 'grp': 'Savings', 'is_investment': 1, 'initial': 0, 'hidden': 0, 'sort': 0});
     await v1.insert('accounts', {'name': 'Cash', 'grp': 'Cash', 'is_investment': 0, 'initial': 0, 'hidden': 0, 'sort': 1});
     await v1.setVersion(1);
@@ -142,6 +145,10 @@ void main() {
     expect(accounts['Gold']!.group, 'Investments');
     expect(accounts['Gold']!.isInvestment, isTrue);
     expect(accounts['Cash']!.isInvestment, isFalse);
+    // The old, undated budget applies from this month on, not before.
+    final thisMonth = Period.of(PeriodKind.monthly, DateTime.now());
+    expect(await db.budgets(thisMonth), {1: 1000000});
+    expect(await db.budgets(thisMonth.step(-1)), isEmpty);
     await db.close();
     await dir.delete(recursive: true);
   });
@@ -383,6 +390,49 @@ void main() {
     final accounts = {for (final a in await db.accounts()) a.id!: a};
     final oct = await db.txnsBetween(DateTime(2026, 10, 1), DateTime(2026, 11, 1));
     expect(netInvested(oct, accounts), 9000000);
+    await db.close();
+  });
+
+  test('a budget applies from the month it is set, onwards', () async {
+    final db = await memoryDb();
+    final food = (await db.categories()).firstWhere((c) => c.name == 'Food').id!;
+    final nov = Period.custom(DateTime(2026, 11, 5), DateTime(2026, 12, 3));
+    final dec = Period.custom(DateTime(2026, 12, 4), DateTime(2027, 1, 3));
+    final jan = Period.custom(DateTime(2027, 1, 4), DateTime(2027, 2, 3));
+    final mar = Period.custom(DateTime(2027, 3, 4), DateTime(2027, 4, 3));
+
+    await db.setBudget(food, 1000000, from: dec.start);
+    expect(await db.budgets(nov), isEmpty);
+    expect(await db.budgets(dec), {food: 1000000});
+    expect(await db.budgets(mar), {food: 1000000});
+
+    await db.setBudget(food, 1500000, from: jan.start); // changed in January
+    expect(await db.budgets(dec), {food: 1000000});
+    expect(await db.budgets(jan), {food: 1500000});
+
+    await db.setBudget(food, null, from: mar.start); // removed in March
+    expect(await db.budgets(jan), {food: 1500000});
+    expect(await db.budgets(mar), isEmpty);
+    await db.close();
+  });
+
+  test('budgets in a backup from before dated budgets apply from the current month', () async {
+    final db = await memoryDb();
+    final food = (await db.categories()).firstWhere((c) => c.name == 'Food').id!;
+    final dump = jsonDecode(jsonEncode(await db.exportData())) as Map<String, Object?>;
+    dump.remove('budget_versions');
+    final close = DateTime.now().subtract(const Duration(days: 3));
+    final closeDay = DateTime(close.year, close.month, close.day);
+    dump['budgets'] = [
+      {'category_id': food, 'amount': 500000},
+    ];
+    dump['month_closes'] = [
+      {'day': closeDay.millisecondsSinceEpoch},
+    ];
+    await db.importData(dump);
+    final rows = (jsonDecode(jsonEncode(await db.exportData())) as Map)['budget_versions'] as List;
+    expect(rows.single['start'], closeDay.millisecondsSinceEpoch);
+    expect(rows.single['amount'], 500000);
     await db.close();
   });
 

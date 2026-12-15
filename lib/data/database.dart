@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import '../logic/period.dart';
 import 'models.dart';
 
 const _defaultExpenseCategories = [
@@ -47,7 +48,7 @@ class AppDatabase {
     final db = await f.openDatabase(
       dbPath,
       options: OpenDatabaseOptions(
-        version: 8,
+        version: 9,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
         onUpgrade: (db, from, _) async {
           // v2: the Investments group replaces the per-account switch.
@@ -69,6 +70,14 @@ class AppDatabase {
           }
           // v8: gold already owned, added without a transfer.
           if (from < 8) await _createGoldHoldings(db);
+          // v9: a budget applies from the month it was set, onwards.
+          if (from < 9) {
+            await _createBudgetVersions(db);
+            final start = await _currentMonthStart(db);
+            await db.execute(
+                'INSERT INTO budget_versions(category_id, start, amount) SELECT category_id, ?, amount FROM budgets', [start]);
+            await db.execute('DROP TABLE budgets');
+          }
         },
         onCreate: (db, _) async {
           await _createSchema(db);
@@ -115,13 +124,31 @@ class AppDatabase {
         gold_tola REAL
       )''');
     await db.execute('CREATE INDEX txns_date ON txns(date)');
-    await db.execute('''
-      CREATE TABLE budgets(
-        category_id INTEGER PRIMARY KEY REFERENCES categories(id) ON DELETE CASCADE,
-        amount INTEGER NOT NULL
-      )''');
+    await _createBudgetVersions(db);
     await _createMonthCloses(db);
     await _createGoldHoldings(db);
+  }
+
+  /// Each row sets a category's monthly budget from [start] (ms) onwards,
+  /// until a later row for the same category. Amount 0 means no budget.
+  static Future<void> _createBudgetVersions(DatabaseExecutor db) => db.execute('''
+      CREATE TABLE IF NOT EXISTS budget_versions(
+        category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+        start INTEGER NOT NULL,
+        amount INTEGER NOT NULL,
+        PRIMARY KEY (category_id, start)
+      )''');
+
+  /// Start (ms) of the month now running: the latest closing date, or the
+  /// 1st of this month when nothing has been closed. Used when moving old
+  /// budgets, which had no date, so they apply from this month.
+  static Future<int> _currentMonthStart(DatabaseExecutor db, [List<int>? closes]) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    closes ??= [for (final r in await db.query('month_closes')) r['day'] as int];
+    final past = closes.where((c) => c <= now).toList()..sort();
+    if (past.isNotEmpty) return past.last;
+    final n = DateTime.now();
+    return DateTime(n.year, n.month).millisecondsSinceEpoch;
   }
 
   static Future<void> _createGoldHoldings(DatabaseExecutor db) => db.execute('''
@@ -367,22 +394,26 @@ class AppDatabase {
 
   // ---- Budgets ----
 
-  Future<Map<int, int>> budgets() async {
-    final rows = await db.query('budgets');
-    return {for (final r in rows) r['category_id'] as int: r['amount'] as int};
+  /// Budgets in force during [period]: for each category, the latest one set
+  /// before the period ends.
+  Future<Map<int, int>> budgets(Period period) async {
+    final end = period.end.millisecondsSinceEpoch;
+    final rows = await db.rawQuery('''
+      SELECT v.category_id AS cat, v.amount AS amount FROM budget_versions v
+       WHERE v.start = (SELECT MAX(start) FROM budget_versions
+                         WHERE category_id = v.category_id AND start < ?)
+         AND v.amount > 0
+    ''', [end]);
+    return {for (final r in rows) r['cat'] as int: r['amount'] as int};
   }
 
-  Future<void> setBudget(int categoryId, int? amount) async {
-    if (amount == null || amount <= 0) {
-      await db.delete('budgets', where: 'category_id = ?', whereArgs: [categoryId]);
-    } else {
-      await db.insert(
-        'budgets',
-        {'category_id': categoryId, 'amount': amount},
+  /// Sets (or with null, removes) a category's budget from [from] onwards.
+  /// Earlier months keep what they had.
+  Future<void> setBudget(int categoryId, int? amount, {required DateTime from}) => db.insert(
+        'budget_versions',
+        {'category_id': categoryId, 'start': from.millisecondsSinceEpoch, 'amount': amount == null || amount <= 0 ? 0 : amount},
         conflictAlgorithm: ConflictAlgorithm.replace,
       );
-    }
-  }
 
   // ---- Month closing ----
 
@@ -407,7 +438,7 @@ class AppDatabase {
 
   /// Tables cleared by [wipe] (e.g. a "replace all" import). Month closing
   /// dates are kept there, but are part of backups.
-  static const _tables = ['accounts', 'categories', 'txns', 'budgets', 'gold_holdings'];
+  static const _tables = ['accounts', 'categories', 'txns', 'budget_versions', 'gold_holdings'];
   static const _backupTables = [..._tables, 'month_closes'];
 
   /// Dumps every table into a JSON-serialisable map.
@@ -433,6 +464,10 @@ class AppDatabase {
       for (final t in _backupTables.reversed) {
         await tx.delete(t);
       }
+      final oldBudgetStart = await _currentMonthStart(
+        tx,
+        [for (final r in (data['month_closes'] as List? ?? const []).cast<Map>()) r['day'] as int],
+      );
       // Parents before subcategories.
       final cats = List<Map<String, Object?>>.from(
         (data['categories'] as List? ?? const []).cast<Map>().map(Map<String, Object?>.from),
@@ -441,7 +476,12 @@ class AppDatabase {
         'accounts': (data['accounts'] as List? ?? const []),
         'categories': cats,
         'txns': (data['txns'] as List? ?? const []),
-        'budgets': (data['budgets'] as List? ?? const []),
+        'budget_versions': (data['budget_versions'] as List?) ??
+            [
+              // Backups from before v9 had undated budgets: apply them from this month.
+              for (final b in (data['budgets'] as List? ?? const []).cast<Map>())
+                {'category_id': b['category_id'], 'start': oldBudgetStart, 'amount': b['amount']},
+            ],
         'gold_holdings': (data['gold_holdings'] as List? ?? const []),
         'month_closes': (data['month_closes'] as List? ?? const []),
       };
