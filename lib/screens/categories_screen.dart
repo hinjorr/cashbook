@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../data/app_state.dart';
 import '../data/models.dart';
+import '../logic/period.dart';
 
 class CategoriesScreen extends StatelessWidget {
   const CategoriesScreen({super.key});
@@ -72,7 +73,7 @@ class _CategoryList extends StatelessWidget {
           await s.db.saveCategory(Category(name: n, type: c.type, parentId: c.id, sort: s.categories.length));
         }
       case 'delete':
-        await s.db.deleteCategory(c.id!);
+        await s.db.deleteCategory(c.id!, from: Period.of(PeriodKind.monthly, DateTime.now()).start);
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             content: Text('${c.name} deleted. Its transactions keep it; restore it from More › Deleted items.'),

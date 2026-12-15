@@ -279,7 +279,7 @@ void main() {
     final food = (await db.categories()).firstWhere((c) => c.name == 'Food🍔');
     final before = (await db.allTxns()).where((t) => t.categoryId != null).length;
 
-    await db.deleteCategory(food.id!);
+    await db.deleteCategory(food.id!, from: DateTime(2026, 12, 4));
     final cats = {for (final c in await db.categories()) c.name: c};
     expect(cats['Food🍔']!.deleted, isTrue);
     expect(cats['Lunch']!.deleted, isTrue); // subcategory goes with it
@@ -433,6 +433,21 @@ void main() {
     final rows = (jsonDecode(jsonEncode(await db.exportData())) as Map)['budget_versions'] as List;
     expect(rows.single['start'], closeDay.millisecondsSinceEpoch);
     expect(rows.single['amount'], 500000);
+    await db.close();
+  });
+
+  test('deleting a category in January keeps its December budget', () async {
+    final db = await memoryDb();
+    final cats = {for (final c in await db.categories()) c.name: c.id!};
+    final dec = Period.custom(DateTime(2026, 12, 4), DateTime(2027, 1, 3));
+    final jan = Period.custom(DateTime(2027, 1, 4), DateTime(2027, 2, 3));
+    await db.setBudget(cats['Food']!, 1000000, from: dec.start);
+    await db.deleteCategory(cats['Food']!, from: jan.start);
+    expect(await db.budgets(dec), {cats['Food']!: 1000000});
+    expect(await db.budgets(jan), isEmpty);
+    // A category that never had a budget doesn't get one.
+    await db.deleteCategory(cats['Bills']!, from: jan.start);
+    expect((jsonDecode(jsonEncode(await db.exportData())) as Map)['budget_versions'], hasLength(2));
     await db.close();
   });
 

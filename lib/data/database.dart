@@ -314,12 +314,16 @@ class AppDatabase {
 
   /// Hides a category (and its subcategories) from pickers and lists while
   /// keeping it on existing transactions.
-  Future<void> deleteCategory(int id) => db.update(
-        'categories',
-        {'deleted': 1},
-        where: 'id = ? OR parent_id = ?',
-        whereArgs: [id, id],
-      );
+  /// Its budget ends from [from] (the start of the current month); earlier
+  /// months keep showing it.
+  Future<void> deleteCategory(int id, {required DateTime from}) => db.transaction((tx) async {
+        await tx.update('categories', {'deleted': 1}, where: 'id = ? OR parent_id = ?', whereArgs: [id, id]);
+        // Only end a budget that exists; categories that never had one stay without.
+        await tx.execute('''
+          INSERT OR REPLACE INTO budget_versions(category_id, start, amount)
+          SELECT ?, ?, 0 WHERE EXISTS (SELECT 1 FROM budget_versions WHERE category_id = ?)
+        ''', [id, from.millisecondsSinceEpoch, id]);
+      });
 
   /// Brings back a deleted category, with its subcategories.
   Future<void> restoreCategory(int id) => db.update(

@@ -75,7 +75,11 @@ class _BudgetScreenState extends State<BudgetScreen> {
                   for (final t in categoryTotals(d.txns, TxnType.expense, s.categoryById))
                     if (t.category != null) t.category!.id!: t.amount,
                 };
-                final cats = s.topCategories(TxnType.expense)
+                // Deleted categories still show in months where they had a budget.
+                final cats = s
+                    .topCategories(TxnType.expense, includeDeleted: true)
+                    .where((c) => !c.deleted || d.budgets.containsKey(c.id))
+                    .toList()
                   ..sort((a, b) => (d.budgets.containsKey(b.id) ? 1 : 0) - (d.budgets.containsKey(a.id) ? 1 : 0));
                 return ListView(
                   children: [
@@ -89,9 +93,11 @@ class _BudgetScreenState extends State<BudgetScreen> {
                     for (final c in cats.where((c) => d.budgets.containsKey(c.id)))
                       _BudgetTile(
                         title: c.name,
+                        deleted: c.deleted,
                         budget: d.budgets[c.id]!,
                         spent: spent[c.id] ?? 0,
-                        onTap: () => _edit(c, d.budgets[c.id]),
+                        // A deleted category's past budget is read-only.
+                        onTap: c.deleted ? null : () => _edit(c, d.budgets[c.id]),
                       ),
                     if (cats.any((c) => !d.budgets.containsKey(c.id))) ...[
                       Padding(
@@ -123,9 +129,10 @@ class _BudgetScreenState extends State<BudgetScreen> {
 /// One budget: the amount left in large type, a progress bar, and the
 /// spent / budget figures in small type underneath.
 class _BudgetTile extends StatelessWidget {
-  const _BudgetTile({required this.title, required this.budget, required this.spent, this.onTap});
+  const _BudgetTile({required this.title, required this.budget, required this.spent, this.onTap, this.deleted = false});
 
   final String title;
+  final bool deleted;
   final int budget;
   final int spent;
   final VoidCallback? onTap;
@@ -148,6 +155,11 @@ class _BudgetTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.baseline,
               textBaseline: TextBaseline.alphabetic,
               children: [
+                if (deleted)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 4),
+                    child: Icon(Icons.delete_outline, size: 18, semanticLabel: 'deleted category'),
+                  ),
                 Expanded(
                   child: Text(
                     title,
