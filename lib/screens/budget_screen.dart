@@ -81,12 +81,17 @@ class _BudgetScreenState extends State<BudgetScreen> {
                     .where((c) => !c.deleted || d.budgets.containsKey(c.id))
                     .toList()
                   ..sort((a, b) => (d.budgets.containsKey(b.id) ? 1 : 0) - (d.budgets.containsKey(a.id) ? 1 : 0));
+                // Months that are over are a record: nothing to set or change.
+                final past = !_period.isOpen && !_period.end.isAfter(DateTime.now());
+                final unbudgeted = cats
+                    .where((c) => !d.budgets.containsKey(c.id) && (!past || (spent[c.id] ?? 0) > 0))
+                    .toList();
                 return ListView(
                   children: [
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                       child: Text(
-                        'Tap a category to set its monthly budget.',
+                        past ? 'Past month: budgets can\'t be changed here.' : 'Tap a category to set its monthly budget.',
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
@@ -96,15 +101,15 @@ class _BudgetScreenState extends State<BudgetScreen> {
                         deleted: c.deleted,
                         budget: d.budgets[c.id]!,
                         spent: spent[c.id] ?? 0,
-                        // A deleted category's past budget is read-only.
-                        onTap: c.deleted ? null : () => _edit(c, d.budgets[c.id]),
+                        // Past months and deleted categories are read-only.
+                        onTap: past || c.deleted ? null : () => _edit(c, d.budgets[c.id]),
                       ),
-                    if (cats.any((c) => !d.budgets.containsKey(c.id))) ...[
+                    if (unbudgeted.isNotEmpty) ...[
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
-                        child: Text('No budget yet', style: Theme.of(context).textTheme.titleSmall),
+                        child: Text(past ? 'Spent without a budget' : 'No budget yet', style: Theme.of(context).textTheme.titleSmall),
                       ),
-                      for (final c in cats.where((c) => !d.budgets.containsKey(c.id)))
+                      for (final c in unbudgeted)
                         ListTile(
                           dense: true,
                           title: Text(c.name),
@@ -112,9 +117,10 @@ class _BudgetScreenState extends State<BudgetScreen> {
                             (spent[c.id] ?? 0) == 0 ? 'Set budget' : 'spent ${s.money(spent[c.id]!)}',
                             style: Theme.of(context).textTheme.bodySmall,
                           ),
-                          onTap: () => _edit(c, null),
+                          onTap: past ? null : () => _edit(c, null),
                         ),
                     ],
+                    if (past && d.budgets.isEmpty && unbudgeted.isEmpty) const EmptyHint('No budgets or spending in this month.'),
                   ],
                 );
               },
